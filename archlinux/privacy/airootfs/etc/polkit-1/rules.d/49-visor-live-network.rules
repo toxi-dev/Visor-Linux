@@ -1,0 +1,7 @@
+polkit.addRule(function(action, subject) {
+    // Let the active desktop user join a network in the live session.
+    if (action.id === "org.freedesktop.NetworkManager.settings.modify.system" &&
+        subject.user === "liveuser" && subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});

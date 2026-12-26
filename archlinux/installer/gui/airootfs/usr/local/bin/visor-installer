@@ -1,0 +1,262 @@
+#!/usr/bin/python3
+"""Graphical live setup. Only the disk installer runs through sudo."""
+
+import argparse
+from collections import deque
+from html import escape
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+
+
+BACKEND = ("/usr/bin/sudo", "-n", "--", "/usr/local/lib/visor/installer/install.py")
+KDIALOG = "/usr/bin/kdialog"
+QDBUS = "/usr/lib/qt6/bin/qdbus"
+INSTALL_TITLE = "Install Visor Linux"
+USERNAME = re.compile(r"[a-z_][a-z0-9_-]{0,30}")
+HOSTNAME = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+DEVICE = re.compile(r"/dev/[a-zA-Z0-9][a-zA-Z0-9._-]*")
+
+
+class Cancelled(Exception):
+    """The user closed a dialog before authorizing installation."""
+
+
+def dialog(*args, title=INSTALL_TITLE, timeout=None):
+    result = subprocess.run(
+        (KDIALOG, "--title", title, "--desktopfile", "visor-installer", *args),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        timeout=timeout,
+        check=False,
+    )
+    if result.returncode in (1, 2):
+        if args[0] in {"--inputbox", "--menu", "--newpassword"}:
+            raise Cancelled
+        if args[0] != "--progressbar":
+            return ""
+    if result.returncode:
+        raise RuntimeError("The graphical dialog could not open.")
+    return result.stdout.removesuffix("\n")
+
+
+def input_value(prompt, valid, error, default=""):
+    while True:
+        value = dialog("--inputbox", prompt, default)
+        if valid(value):
+            return value
+        dialog("--sorry", error)
+
+
+def list_disks():
+    result = subprocess.run(
+        (*BACKEND, "--list-disks"),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    if result.returncode:
+        raise RuntimeError("Visor could not check for eligible installation drives.")
+    try:
+        disks = json.loads(result.stdout)
+    except ValueError:
+        raise RuntimeError("The installer returned an unreadable drive list.") from None
+    if not isinstance(disks, list) or not all(
+        isinstance(disk, dict)
+        and isinstance(disk.get("path"), str)
+        and DEVICE.fullmatch(disk["path"])
+        and type(disk.get("size")) is int
+        and disk["size"] > 0
+        and type(disk.get("diskseq")) is int
+        and disk["diskseq"] > 0
+        and isinstance(disk.get("model"), str)
+        for disk in disks
+    ):
+        raise RuntimeError("The installer returned an invalid drive list.")
+    if len({disk["path"] for disk in disks}) != len(disks):
+        raise RuntimeError("The installer returned duplicate drives.")
+    return disks
+
+
+def describe_disk(disk):
+    model = " ".join(disk["model"].split())[:80] or "Unknown model"
+    return f'{disk["path"]}   ·   {model}   ·   {disk["size"] / 2**30:.1f} GiB'
+
+
+def update_progress(reference, *args):
+    try:
+        subprocess.run(
+            (QDBUS, *reference, *args),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=3,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        # A lost progress window cannot safely interrupt disk operations.
+        pass
+
+
+def write_installation(disk, username, hostname, confirmation, password):
+    reference = dialog(
+        "--progressbar",
+        "Checking the selected drive. Keep this computer powered on.",
+        "0",
+        timeout=15,
+    ).split()
+    if (
+        len(reference) != 2
+        or not re.fullmatch(r"org\.kde\.kdialog-[0-9]+", reference[0])
+        or reference[1] != "/ProgressDialog"
+    ):
+        raise RuntimeError("Visor could not open the installation progress window.")
+    recent = deque(maxlen=8)
+    try:
+        update_progress(reference, "showCancelButton", "false")
+        with subprocess.Popen(
+            (*BACKEND, "--disk", disk["path"], "--diskseq", str(disk["diskseq"]),
+             "--username", username, "--hostname", hostname, "--confirm", confirmation),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        ) as process:
+            try:
+                with process.stdin as stream:
+                    stream.write((password + "\n").encode("utf-8"))
+            except BrokenPipeError:
+                # The backend can reject a changed drive before reading input.
+                pass
+            for raw in process.stdout:
+                line = raw.decode("utf-8", errors="replace").replace(password, "[hidden]")
+                line = "".join(char for char in line.strip() if char.isprintable())[:360]
+                if not line:
+                    continue
+                recent.append(line)
+                if line.startswith("Visor status: "):
+                    status = line.removeprefix("Visor status: ")
+                    update_progress(reference, "setLabelText", f"<qt>{escape(status)}</qt>")
+            result = process.wait()
+    finally:
+        update_progress(reference, "close")
+    if result:
+        dialog(
+            "--detailederror",
+            "Installation failed. Visor may have written part of the selected drive.",
+            "\n".join(recent) or f"The disk installer exited with status {result}.",
+        )
+        return 1
+    dialog("--msgbox", "Visor Linux is installed. Restart the computer and remove the live USB.")
+    return 0
+
+
+def install():
+    if not Path("/sys/firmware/efi").is_dir():
+        dialog("--sorry", "The installer needs UEFI. Restart and select the UEFI entry for this live USB.")
+        return 1
+    disks = list_disks()
+    if not disks:
+        dialog("--sorry", "No eligible drives were found. Connect a blank, unmounted drive of at least 16 GiB.")
+        return 1
+    choices = [item for disk in disks for item in (disk["path"], describe_disk(disk))]
+    selected = dialog(
+        "--menu",
+        "Choose the drive for Visor Linux. Setup will create a new GPT partition table.",
+        *choices,
+    )
+    disk = next((disk for disk in disks if disk["path"] == selected), None)
+    if disk is None:
+        raise RuntimeError("The selected drive is no longer available.")
+    username = input_value(
+        "Choose a name for your administrator account.",
+        lambda value: USERNAME.fullmatch(value) and value not in {"root", "liveuser"},
+        "Use 1–31 lowercase letters, digits, underscores, or hyphens. Start with a letter or underscore.",
+    )
+    hostname = input_value(
+        "Name this computer.",
+        HOSTNAME.fullmatch,
+        "Use 1–63 lowercase letters, digits, or hyphens. Start and end with a letter or digit.",
+        "visor",
+    )
+    while True:
+        password = dialog("--newpassword", "Choose and confirm the password for your new account.")
+        if 8 <= len(password.encode("utf-8")) <= 128 and not any(char in password for char in ":\n\r\0"):
+            break
+        dialog("--sorry", "Use a password of 8–128 UTF-8 bytes without colons or line breaks.")
+    confirmation = f"ERASE {selected}"
+    entered = dialog(
+        "--inputbox",
+        f"<qt><b>Erase the selected drive?</b><p>{escape(describe_disk(disk))}</p>"
+        f"<p>Setup will replace the partition table and all data on this drive. "
+        f"Type <b>{escape(confirmation)}</b> to install.</p></qt>",
+        "",
+    )
+    if entered != confirmation:
+        dialog("--sorry", "The erase confirmation did not match. Installation was cancelled.")
+        return 1
+    if disk not in list_disks():
+        dialog("--sorry", "The selected drive changed while Setup was open. Reopen the installer to choose it again.")
+        return 1
+    return write_installation(disk, username, hostname, confirmation, password)
+
+
+def welcome():
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    session = os.environ.get("XDG_SESSION_ID", "plasma")
+    if runtime:
+        safe_session = re.sub(r"[^a-zA-Z0-9_-]", "_", session)
+        marker = Path(runtime) / f"visor-welcome-{safe_session}.shown"
+        try:
+            marker.touch(mode=0o600, exist_ok=False)
+        except FileExistsError:
+            return 0
+    choice = dialog(
+        "--menu",
+        "Try the live desktop. To update packages for this session, open a terminal and run sudo pacman -Syu. "
+        "Installation saves Visor Linux on a selected drive and requires UEFI.",
+        "try", "Try Visor Linux",
+        "terminal", "Open Live Terminal",
+        "install", "Install Visor Linux",
+        "--default", "try",
+        title="Welcome to Visor Linux",
+    )
+    if choice == "terminal":
+        subprocess.Popen(
+            ("/usr/bin/konsole",),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    if choice == "install":
+        return install()
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--welcome", action="store_true")
+    args = parser.parse_args()
+    if os.geteuid() == 0:
+        parser.exit(1, "Run this application as the live desktop user.\n")
+    try:
+        return welcome() if args.welcome else install()
+    except Cancelled:
+        return 0
+    except (OSError, RuntimeError, subprocess.TimeoutExpired, UnicodeError) as error:
+        try:
+            message = str(error) if isinstance(error, RuntimeError) else "Visor could not open a required installer component."
+            dialog("--error", message)
+        except (Cancelled, OSError, RuntimeError):
+            pass
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

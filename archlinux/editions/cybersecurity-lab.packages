@@ -1,0 +1,18 @@
+# Packet analysis and local network diagnostics
+wireshark-qt
+tcpdump
+ethtool
+
+# Disk and memory forensics, recovery, and file metadata
+volatility3
+testdisk
+perl-image-exiftool
+smartmontools
+nvme-cli
+
+# On-demand malware scanning and system diagnostics
+clamav
+lnav
+strace
+lsof
+jq

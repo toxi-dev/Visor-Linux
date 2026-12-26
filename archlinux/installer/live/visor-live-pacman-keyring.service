@@ -1,0 +1,14 @@
+[Unit]
+Description=Initialize the Visor live session package keyring
+ConditionPathExists=/run/archiso/airootfs
+After=time-sync.target
+Before=archlinux-keyring-wkd-sync.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/pacman-key --init
+ExecStart=/usr/bin/pacman-key --populate archlinux
+
+[Install]
+WantedBy=multi-user.target

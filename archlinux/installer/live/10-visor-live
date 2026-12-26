@@ -1,0 +1,2 @@
+# Access for the temporary, physically present live session.
+liveuser ALL=(ALL:ALL) NOPASSWD: ALL

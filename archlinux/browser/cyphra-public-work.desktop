@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Cyphra Work
+Exec=/usr/bin/cyphra --work %U
+Icon=cyphra
+StartupWMClass=cyphra-public-work
+NoDisplay=true
+Terminal=false

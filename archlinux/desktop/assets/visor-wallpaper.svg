@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <title>Visor</title>
+  <rect width="1920" height="1080" fill="#101620"/>
+  <path d="M738 0h314l407 937-65 143h-185z" fill="#151e2b"/>
+  <path d="M738 0h34l471 1080h-34z" fill="#192330"/>
+  <path d="M1645 0h275l-497 1080h-275z" fill="#1b2835"/>
+  <path d="M1645 0h20l-497 1080h-20z" fill="#253b48"/>
+  <path d="M1526 258 L1407 517" fill="none" stroke="#77aab6" stroke-width="2"/>
+</svg>

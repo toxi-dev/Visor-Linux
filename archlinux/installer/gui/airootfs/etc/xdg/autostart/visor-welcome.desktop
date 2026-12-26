@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Welcome to Visor Linux
+Icon=visor
+Exec=/usr/local/bin/visor-installer --welcome
+OnlyShowIn=KDE;
+NoDisplay=true
+Terminal=false

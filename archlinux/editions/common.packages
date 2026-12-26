@@ -1,0 +1,50 @@
+# Live boot, kernel and hardware firmware
+base
+linux
+mkinitcpio
+mkinitcpio-archiso
+syslinux
+amd-ucode
+intel-ucode
+linux-firmware
+sof-firmware
+
+# Open graphics and video acceleration
+mesa
+intel-media-driver
+libva-intel-driver
+vulkan-intel
+vulkan-nouveau
+vulkan-radeon
+vulkan-swrast
+
+# Plasma Wayland, application compatibility and desktop integration
+breeze
+breeze-icons
+kscreen
+plasma-desktop
+plasma-login-manager
+plasma-nm
+plasma-pa
+plasma-workspace
+xdg-desktop-portal-kde
+xorg-xwayland
+
+# Connectivity, privacy and audio
+bluedevil
+bluez
+networkmanager
+nftables
+wpa_supplicant
+pipewire-alsa
+pipewire-jack
+pipewire-pulse
+wireplumber
+
+# Everyday tools and fonts
+dolphin
+konsole
+nano
+noto-fonts
+noto-fonts-emoji
+udisks2

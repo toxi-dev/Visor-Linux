@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Install Visor Linux
+Icon=visor
+Exec=/usr/local/bin/visor-installer
+Categories=System;
+Terminal=false

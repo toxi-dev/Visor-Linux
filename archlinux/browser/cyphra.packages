@@ -1,0 +1,7 @@
+# Desktop libraries for the bundled Gecko browser.
+ffmpeg
+gtk3
+libpulse
+libxcomposite
+libxdamage
+libxrandr

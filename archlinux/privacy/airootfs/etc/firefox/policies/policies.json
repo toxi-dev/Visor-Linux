@@ -1,0 +1,6 @@
+{
+  "policies": {
+    "DisableFirefoxStudies": true,
+    "DisableTelemetry": true
+  }
+}

@@ -1,0 +1,3 @@
+[Default Applications]
+x-scheme-handler/http=org.cyphra.browser.desktop;
+x-scheme-handler/https=org.cyphra.browser.desktop;

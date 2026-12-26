@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <title>Visor Linux</title>
+  <rect x="4" y="4" width="56" height="56" rx="12" fill="#192633"/>
+  <path d="M12 16h11l9 23 10-23h10L37 49H27z" fill="#dbeaf0"/>
+  <path d="M42 16h10l-5 11H37z" fill="#8bc6d1"/>
+</svg>

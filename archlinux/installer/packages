@@ -1,0 +1,8 @@
+# Installable live editions only
+arch-install-scripts
+dosfstools
+efibootmgr
+kdialog
+python
+rsync
+sudo
