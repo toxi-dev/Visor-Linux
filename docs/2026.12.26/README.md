@@ -8,27 +8,31 @@ separately. [Release downloads](https://github.com/toxi-dev/Visor-Linux/releases
 | --- | ---: | --- | --- |
 | Home | [655](home.packages.txt) | 1736 | Live boot, disk installation and package downloads |
 | USB Live | [641](usb.packages.txt) | 1749 | UEFI boot, BIOS copy-to-RAM and nonpersistence |
-| Cybersecurity | [649](cybersecurity.packages.txt) | 1755 | Live boot and [Cyphra Personal](../screenshots/personal.png) |
-| Cybersecurity Lab | [675](cybersecurity-lab.packages.txt) | 1753 | Live boot and [Cyphra Work](../screenshots/cyphra.png) |
+| Cybersecurity | [649](cybersecurity.packages.txt) | 1755 | Live boot, [NVMe installation](../screenshots/cybersecurity-installed.png) and [Cyphra Personal](../screenshots/personal.png) |
+| Cybersecurity Lab | [675](cybersecurity-lab.packages.txt) | 1753 | Live boot, [VirtIO installation](../screenshots/lab-installed.png) and [Cyphra Work](../screenshots/cyphra.png) |
 
 ## Verification
 
 - All four images passed SHA-256, boot layout, package and filesystem checks.
   QEMU tests used KVM, VirtIO graphics and 4 GiB of RAM.
-- Home installed to a blank 24 GiB VirtIO disk. Cybersecurity build 1734
-  installed to a separate 24 GiB virtual NVMe disk. Both booted without the
-  ISO and required the new account password for sudo. Home installed a
-  signed Arch package during the live session and [again after installation](../screenshots/packages.png).
-- Lab build 1745 ran ClamAV, YARA and ExifTool. The two security editions
-  were rebuilt to associate Work windows with the Cyphra taskbar icon.
-  Package lists stayed identical and the final installer files matched the
-  tested source byte for byte. Lab did not receive a separate disk install test.
+- All three installable editions completed graphical UEFI setup on separate
+  blank 24 GiB virtual disks. Each booted with the ISO removed and required
+  the new administrator's password for `sudo`. Home used VirtIO storage and
+  installed a signed Arch package during the live session and
+  [again after installation](../screenshots/packages.png).
+- On December 28, Cybersecurity 1755 and Lab 1753 completed installation with
+  no network adapter. Cybersecurity used NVMe storage and Lab used VirtIO.
+  Both had an active nftables firewall, a locked root account and no failed
+  systemd units after login. Cyphra opened in Personal mode on Cybersecurity
+  and Work mode on Lab. On the installed Lab desktop, ClamAV 1.5.5, YARA
+  4.5.8 and ExifTool 13.68 reported their versions.
 - USB Live discarded a test file across boots. The writable ext4 disk
   attached to the VM kept its original checksum and no swap was active.
   The [copy-to-RAM session](../screenshots/usb-ram.png) used a 512 MiB write layer.
-- Seven installer regression tests passed. The profile checks passed offline
-  and with the verified browser archive. The browser release checker rejected
-  a bad signature, a truncated download and an incorrect digest.
+- All seven installer regression tests and the four offline profile checks
+  also passed from the [tagged source archive](https://github.com/toxi-dev/Visor-Linux/archive/refs/tags/v2026.12.26-preview.tar.gz).
+  The profiles passed with the verified browser archive. The browser release
+  checker rejected a bad signature, a truncated download and an incorrect digest.
 
 ## Limitations
 
