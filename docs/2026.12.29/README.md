@@ -74,6 +74,18 @@ The [welcome screen](welcome.png) offers a live session, terminal and Setup.
   sudo and the root account stayed locked. The [Lab panel launcher](lab-tools.png)
   opened btop, and `cyphra --work` opened the [Work profile](cyphra-work.png).
 
+## What happens when Setup or an update stops?
+
+In a separate Home VM, the only writable disk was a 17 GiB virtual drive
+with an existing ext4 filesystem. The [installer's drive list](eligibility.png)
+was empty. [Setup declined the disk](excluded.png) and the disk's SHA-256
+remained unchanged after shutdown.
+
+Visor Updates stopped when [a requested package was missing](unknown.png).
+For a valid package, pressing Enter at the initial prompt [cancelled the
+transaction](declined.png). The requested package stayed absent and the
+installed rsync version stayed the same.
+
 ## Build checks and limitations
 
 All five images passed the SHA-256, boot layout, file permission, package

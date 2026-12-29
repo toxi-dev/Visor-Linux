@@ -71,7 +71,9 @@ The system starts with root locked, swap disabled and UDisks masked.
 Rebooting discards local changes, packages and the temporary password.
 Administrators can still write to physical disks. Other drives, firmware
 and network services can retain records. Keep physical control of a live
-session. See [Visor Live](archlinux/live/README.md) for console and memory limits.
+session. See [Visor Live](archlinux/live/README.md) for console and memory
+limits and the [privacy guide](archlinux/privacy/README.md) for what survives
+a restart.
 
 ![Visor Guide on USB Lab](docs/2026.12.29/usb-lab-guide.png)
 
