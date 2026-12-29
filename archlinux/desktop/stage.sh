@@ -43,14 +43,31 @@ case "$edition" in
 esac
 
 task_manager=$(image_path usr/share/plasma/look-and-feel/org.visorlinux.desktop/contents/plasmoidsetupscripts/org.kde.plasma.icontasks.js)
-if [[ -f $(image_path usr/share/applications/org.cyphra.browser.desktop) ]]; then
-    sed -i 's/applications:firefox\.desktop/applications:org.cyphra.browser.desktop/' "$task_manager"
+shortcuts=$(image_path usr/share/applications/visor-guide.desktop)
+if [[ $edition == home || $edition == usb ]]; then
+    sed -i 's/org\.cyphra\.browser\.desktop/org.cyphra.home.desktop/' "$task_manager"
 fi
 if [[ $edition == usb || $edition == usb-lab ]]; then
     sed -i 's/applications:systemsettings\.desktop/applications:visor-live.desktop/' "$task_manager"
+    sed -i 's/^Actions=/Actions=Live;/' "$shortcuts"
+    cat >> "$shortcuts" <<'EOF'
+
+[Desktop Action Live]
+Name=Visor Live
+Icon=drive-removable-media
+Exec=/usr/local/bin/visor-live
+EOF
 fi
 if [[ $edition == *-lab ]]; then
     sed -i '/applications:visor-guide\.desktop/i\    "applications:visor-lab.desktop",' "$task_manager"
+    sed -i 's/^Actions=/Actions=Lab;/' "$shortcuts"
+    cat >> "$shortcuts" <<'EOF'
+
+[Desktop Action Lab]
+Name=Visor Lab Tools
+Icon=utilities-system-monitor
+Exec=/usr/local/bin/visor-lab
+EOF
 fi
 
 guide=$(image_path usr/share/visor/guide/Guide.qml)

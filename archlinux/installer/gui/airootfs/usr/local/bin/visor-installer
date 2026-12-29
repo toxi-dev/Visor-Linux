@@ -206,6 +206,36 @@ def install():
     return write_installation(disk, username, hostname, confirmation, password)
 
 
+WELCOME_COMMANDS = {
+    "guide": ("/usr/bin/qml6", "/usr/share/visor/guide/Guide.qml"),
+    "terminal": ("/usr/bin/konsole",),
+    "updates": ("/usr/bin/konsole", "-e", "/usr/local/bin/visor-update", "--desktop"),
+    "guard": ("/usr/local/bin/visor-guard",),
+}
+
+
+def welcome_choice():
+    mode = "uefi" if Path("/sys/firmware/efi").is_dir() else "bios"
+    choices = {0: "try", 41: "install", 42: "guide", 43: "terminal", 44: "updates", 45: "guard"}
+    try:
+        result = subprocess.run(
+            ("/usr/bin/qml6", "/usr/local/lib/visor/installer/Welcome.qml", "--", mode),
+            stdin=subprocess.DEVNULL,
+        )
+        if result.returncode in choices:
+            return choices[result.returncode]
+    except OSError:
+        pass
+    # Stay usable if Qt Quick cannot load the theme or display the window.
+    return dialog(
+        "--menu", "Live changes disappear at restart. Setup requires UEFI.",
+        "try", "Try Visor Linux", "install", "Install Visor Linux",
+        "guide", "Visor Guide", "terminal", "Terminal",
+        "updates", "Visor Updates", "guard", "ThreatIntercept Guard (optional)",
+        "--default", "try", title="Welcome to Visor Linux",
+    )
+
+
 def welcome():
     runtime = os.environ.get("XDG_RUNTIME_DIR")
     session = os.environ.get("XDG_SESSION_ID", "plasma")
@@ -216,19 +246,10 @@ def welcome():
             marker.touch(mode=0o600, exist_ok=False)
         except FileExistsError:
             return 0
-    choice = dialog(
-        "--menu",
-        "Try the live desktop. To update packages for this session, open a terminal and run sudo pacman -Syu. "
-        "Installation saves Visor Linux on a selected drive and requires UEFI.",
-        "try", "Try Visor Linux",
-        "terminal", "Open Live Terminal",
-        "install", "Install Visor Linux",
-        "--default", "try",
-        title="Welcome to Visor Linux",
-    )
-    if choice == "terminal":
+    choice = welcome_choice()
+    if choice in WELCOME_COMMANDS:
         subprocess.Popen(
-            ("/usr/bin/konsole",),
+            WELCOME_COMMANDS[choice],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

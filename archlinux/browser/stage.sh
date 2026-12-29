@@ -2,17 +2,31 @@
 set -euo pipefail
 umask 022
 
-if [[ $# != 2 || $1 != /* || ! -d $1 || -L $1 || $1 -ef / ]]; then
-    printf 'Usage: %s /absolute/path/to/airootfs download-cache\n' "$0" >&2
+if [[ $# -lt 2 || $# -gt 3 || $1 != /* || ! -d $1 || -L $1 || $1 -ef / ]]; then
+    printf 'Usage: %s /absolute/path/to/airootfs download-cache [home|public]\n' "$0" >&2
     exit 2
 fi
 
 root=$(realpath -e -- "$1")
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-version=0.9.1
-asset=Cyphra-Public-$version-linux-x64.tar.gz
-release=https://github.com/toxi-dev/Cyphra/releases/download/v$version
-digest=c7203c8cbd50d4b8be1712b00ae42f78d9a04097ced67417864cc6f4260fee97
+edition=${3-public}
+case "$edition" in
+    home)
+        version=0.9.1
+        asset=Cyphra-Home-$version-linux-x64.tar.gz
+        release=https://github.com/toxi-dev/Cyphra-Home/releases/download/v$version
+        digest=5b54d284998cccfe3381499031a96d9a24cad1d04813d92b5c6357a582fb604d
+        desktop=org.cyphra.home.desktop
+        ;;
+    public)
+        version=0.9.1
+        asset=Cyphra-Public-$version-linux-x64.tar.gz
+        release=https://github.com/toxi-dev/Cyphra/releases/download/v$version
+        digest=c7203c8cbd50d4b8be1712b00ae42f78d9a04097ced67417864cc6f4260fee97
+        desktop=org.cyphra.browser.desktop
+        ;;
+    *) printf 'Unknown Cyphra edition: %s\n' "$edition" >&2; exit 2 ;;
+esac
 mkdir -p -- "$2"
 cache=$(realpath -e -- "$2")
 
@@ -51,6 +65,9 @@ tar --extract --gzip --no-same-owner --no-same-permissions \
 application=$scratch/Cyphra
 test -x "$application/cyphra"
 test -x "$application/runtime/librewolf"
+test -x "$application/runtime/librewolf-bin"
+test -f "$application/$desktop"
+grep -Fxq "CYPHRA_EDITION='$edition'" "$application/cyphra"
 
 for path in opt usr/bin usr/share/applications usr/share/icons/hicolor/512x512/apps etc/xdg; do
     destination=$(realpath -m -- "$root/$path")
@@ -67,10 +84,12 @@ install -Dm0755 -- "$source_dir/cyphra" "$root/usr/bin/cyphra"
 install -Dm0644 -- "$application/cyphra.png" "$root/usr/share/icons/hicolor/512x512/apps/cyphra.png"
 # The upstream launcher accepts HTTP(S) addresses, so leave local HTML with its existing handler.
 sed -e 's|^Exec=cyphra|Exec=/usr/bin/cyphra|' -e '/^MimeType=/s/text\/html;//' \
-    "$application/org.cyphra.browser.desktop" > "$scratch/org.cyphra.browser.desktop"
-install -Dm0644 -- "$scratch/org.cyphra.browser.desktop" \
-    "$root/usr/share/applications/org.cyphra.browser.desktop"
-# Work uses a distinct Wayland app ID. Match it without a second menu item.
-install -Dm0644 -- "$source_dir/cyphra-public-work.desktop" \
-    "$root/usr/share/applications/cyphra-public-work.desktop"
-install -Dm0644 -- "$source_dir/mimeapps.list" "$root/etc/xdg/mimeapps.list"
+    "$application/$desktop" > "$scratch/$desktop"
+install -Dm0644 -- "$scratch/$desktop" "$root/usr/share/applications/$desktop"
+if [[ $edition == public ]]; then
+    # Work uses a distinct Wayland app ID. Match it without a second menu item.
+    install -Dm0644 -- "$source_dir/cyphra-public-work.desktop" \
+        "$root/usr/share/applications/cyphra-public-work.desktop"
+fi
+sed "s/org\\.cyphra\\.browser\\.desktop/$desktop/g" "$source_dir/mimeapps.list" > "$scratch/mimeapps.list"
+install -Dm0644 -- "$scratch/mimeapps.list" "$root/etc/xdg/mimeapps.list"

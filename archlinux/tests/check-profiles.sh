@@ -19,8 +19,15 @@ set -eu
 for target in usr/bin/cyphra opt/Cyphra/{cyphra,runtime/librewolf,runtime/librewolf-bin}; do
     install -Dm755 /dev/null "$1/$target"
 done
-install -Dm644 /dev/null "$1/usr/share/applications/org.cyphra.browser.desktop"
-install -Dm644 "$(dirname "$0")/mimeapps.list" "$1/etc/xdg/mimeapps.list"
+case "$3" in
+    home) desktop=org.cyphra.home.desktop ;;
+    public) desktop=org.cyphra.browser.desktop
+        install -Dm644 "$(dirname "$0")/cyphra-public-work.desktop" "$1/usr/share/applications/cyphra-public-work.desktop" ;;
+    *) exit 2 ;;
+esac
+install -Dm644 /dev/null "$1/usr/share/applications/$desktop"
+mkdir -p "$1/etc/xdg"
+sed "s/org[.]cyphra[.]browser[.]desktop/$desktop/g" "$(dirname "$0")/mimeapps.list" > "$1/etc/xdg/mimeapps.list"
 EOF
 fi
 
@@ -91,17 +98,30 @@ check_profile() (
     grep -Fq "property string edition: \"$edition\"" "$root/usr/share/visor/guide/Guide.qml"
     if (( ! installer )); then grep -Fq applications:visor-live.desktop "$launcher"; fi
     if (( lab )); then grep -Fq applications:visor-lab.desktop "$launcher"; fi
+    [[ ! -v packages[firefox] ]]
+    local desktop=org.cyphra.home.desktop other=org.cyphra.browser.desktop
+    local apps="$root/usr/share/applications"
     if (( security )); then
-        [[ ! -v packages[firefox] ]]
-        grep -Fq applications:org.cyphra.browser.desktop "$launcher"
-        grep -Fxq 'x-scheme-handler/https=org.cyphra.browser.desktop;' "$root/etc/xdg/mimeapps.list"
-        for path in /usr/bin/cyphra /opt/Cyphra/{cyphra,runtime/librewolf,runtime/librewolf-bin}; do
-            [[ -x $root$path && ${file_permissions[$path]} == 0:0:755 ]]
-        done
+        desktop=org.cyphra.browser.desktop
+        other=org.cyphra.home.desktop
+        [[ -s $apps/cyphra-public-work.desktop ]]
     else
-        [[ -v packages[firefox] && ! -e $root/opt/Cyphra && ! -e $root/usr/bin/cyphra ]]
-        grep -Fq applications:firefox.desktop "$launcher"
+        [[ ! -e $apps/cyphra-public-work.desktop ]]
     fi
+    [[ -e $apps/$desktop && ! -e $apps/$other ]]
+    grep -Fq "applications:$desktop" "$launcher"
+    for scheme in http https; do
+        grep -Fxq "x-scheme-handler/$scheme=$desktop;" "$root/etc/xdg/mimeapps.list"
+    done
+    for path in /usr/bin/cyphra /opt/Cyphra/{cyphra,runtime/librewolf,runtime/librewolf-bin} /usr/local/bin/visor-guard; do
+        [[ -x $root$path && ${file_permissions[$path]} == 0:0:755 ]]
+    done
+    [[ -f $apps/visor-guard.desktop && ! -e $root/etc/xdg/autostart/visor-guard.desktop ]]
+    grep -Fxq 'Exec=/usr/local/bin/visor-guard' "$apps/visor-guide.desktop"
+    if (( installer )); then
+        [[ -s $root/usr/local/lib/visor/installer/Welcome.qml ]]
+    fi
+    rm -rf -- "$profile"
     printf '%s passed\n' "$edition"
 )
 

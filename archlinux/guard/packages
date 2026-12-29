@@ -1,0 +1,6 @@
+# Optional Guard installer and the standalone app use the existing desktop stack.
+curl
+kdialog
+python
+qt6-tools
+xorg-xwayland

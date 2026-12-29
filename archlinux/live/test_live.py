@@ -29,6 +29,7 @@ class UsbSessionTests(unittest.TestCase):
         self.live.SOURCE = self.directory / "os-release"
         self.live.SOURCE.write_text("ID=visor\nVARIANT_ID=usb-lab\n")
         self.live.READY = self.directory / "ready"
+        self.live.PANEL = self.directory / "Live.qml"
 
     def test_stages_just_usb_editions_with_private_sudoers_and_keyring(self):
         for edition in ("usb", "usb-lab"):
@@ -84,6 +85,24 @@ class UsbSessionTests(unittest.TestCase):
                 self.live.menu()
                 self.assertEqual("Open Visor Lab" in menu.call_args.args, expected)
                 self.assertEqual(launch.called, expected)
+
+    def test_panel_dispatch_and_fallback(self):
+        self.live.PANEL.touch()
+        with patch.object(self.live, "offline", return_value=True), \
+             patch.object(subprocess, "run") as show, patch.object(self.live, "dialog", return_value="desktop") as fallback:
+            show.return_value.returncode = 46
+            self.assertEqual(self.live.select_action(), "guard")
+            self.assertEqual(show.call_args.args[0][3:6], ["lab", "locked", "offline"])
+            fallback.assert_not_called()
+            show.return_value.returncode = 1
+            self.assertEqual(self.live.select_action(), "desktop")
+            fallback.assert_called_once()
+
+    def test_guard_launches_as_desktop_user(self):
+        with patch.object(self.live, "dialog", return_value="guard"), \
+             patch.object(subprocess, "Popen") as launch:
+            self.live.menu()
+            launch.assert_called_once_with(["/usr/local/bin/visor-guard"])
 
     def test_offline_or_invalid_inputs_do_not_elevate(self):
         for answer in ("--overwrite", "tree /tmp/pkg", "tree;shutdown", "  ", "../test", None):

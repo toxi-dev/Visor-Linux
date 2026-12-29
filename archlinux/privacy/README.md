@@ -45,10 +45,10 @@ and a preference for temporary IPv6 addresses. A network may recognize
 repeat connections. Individual profiles can override these
 [NetworkManager settings](https://networkmanager.pages.freedesktop.org/NetworkManager/NetworkManager/nm-settings-nmcli.html).
 
-The desktop disables KDE user feedback. Home and USB Live also include
-[Firefox policies](airootfs/etc/firefox/policies/policies.json) for telemetry
-and studies. Read the [Cyphra engine and update notes](../browser/README.md)
-before using the security editions for sensitive activity.
+The desktop disables KDE user feedback. All editions use Cyphra. Read the
+[engine and update notes](../browser/README.md) before browsing. The
+[Firefox policies](airootfs/etc/firefox/policies/policies.json) only apply
+if you install Firefox yourself.
 
 ## What changes during installation?
 

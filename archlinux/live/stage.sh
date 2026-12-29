@@ -13,6 +13,7 @@ for path in etc/sudoers.d etc/xdg/autostart etc/pacman.d etc/systemd/system/mult
     dest=$(realpath -m -- "$root/$path")
     [[ $dest == "$root/"* ]] || { printf 'Live files would leave the image root.\n' >&2; exit 1; }
 done
+install -DTm0644 -- "$source_dir/Live.qml" "$root/usr/local/lib/visor/Live.qml"
 install -DTm0755 -- "$source_dir/visor-live" "$root/usr/local/bin/visor-live"
 install -DTm0755 -- "$source_dir/live-unlock" "$root/usr/local/lib/visor/live-unlock"
 install -DTm0644 -- "$source_dir/visor-live.desktop" "$root/usr/share/applications/visor-live.desktop"

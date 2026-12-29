@@ -45,14 +45,16 @@ fi
 
 # Check the actual modes in SquashFS. Archiso may change overlay permissions.
 installer=(usr/local/bin/visor-installer usr/local/lib/visor/installer/{install,finalize}.py)
-browser=(usr/bin/cyphra opt/Cyphra/{cyphra,runtime/librewolf,runtime/librewolf-bin})
-extras=(usr/local/bin/visor-update usr/local/bin/visor-lab usr/local/bin/visor-live
+browser_exec=(usr/bin/cyphra opt/Cyphra/{cyphra,runtime/librewolf,runtime/librewolf-bin})
+extras=(usr/local/bin/visor-guard usr/share/applications/visor-guard.desktop
+    usr/share/applications/{org.cyphra.home,org.cyphra.browser,cyphra-public-work}.desktop
+    usr/local/lib/visor/installer/Welcome.qml usr/local/lib/visor/Live.qml usr/local/bin/visor-update usr/local/bin/visor-lab usr/local/bin/visor-live
     usr/local/lib/visor/live-unlock etc/sudoers.d/10-visor-usb etc/xdg/autostart/visor-live.desktop
     usr/share/applications/visor-update.desktop usr/share/applications/visor-lab.desktop
     etc/systemd/system/visor-live-pacman-keyring.service)
 lab_commands=(usr/bin/{btop,nvtop,lspci,lsusb,ncdu,bmon,qpdf,mediainfo,ewfinfo,capinfos,wireshark,sha256sum,vendor_perl/exiftool})
 if (( lab )); then extras+=("${lab_commands[@]}"); fi
-unsquashfs -lln -o "$offset" "$iso" "${extras[@]}" "${installer[@]}" "${browser[@]}" \
+unsquashfs -lln -o "$offset" "$iso" "${extras[@]}" "${installer[@]}" "${browser_exec[@]}" \
     etc/sudoers.d/10-visor-live etc/xdg/autostart/visor-welcome.desktop \
     usr/share/wallpapers/Visor/contents/images/1920x1080.svg > "$scratch/modes"
 check_mode() {
@@ -79,6 +81,7 @@ if (( usb )); then
     check_mode etc/sudoers.d/10-visor-usb -r--r-----
     check_mode usr/local/lib/visor/live-unlock -rwxr-xr-x
     check_mode usr/local/bin/visor-live -rwxr-xr-x
+    check_mode usr/local/lib/visor/Live.qml -rw-r--r--
     check_mode etc/xdg/autostart/visor-live.desktop -rw-r--r--
     usb_sudoers=$(read_image etc/sudoers.d/10-visor-usb)
     [[ $usb_sudoers == "$(<"$src/live/10-visor-usb")" ]] || die 'Wrong USB sudo policy'
@@ -93,14 +96,20 @@ else
     check_mode etc/xdg/autostart/visor-welcome.desktop -rw-r--r--
     check_mode etc/sudoers.d/10-visor-live -r--r-----
 fi
+check_mode usr/local/bin/visor-guard -rwxr-xr-x
+check_mode usr/share/applications/visor-guard.desktop -rw-r--r--
+if (( ! usb )); then check_mode usr/local/lib/visor/installer/Welcome.qml -rw-r--r--; fi
+for path in "${browser_exec[@]}"; do check_mode "$path" -rwxr-xr-x; done
+if grep -Fxq firefox "$scratch/installed"; then die 'Unexpected Firefox package'; fi
+check_mode "usr/share/applications/$browser_desktop" -rw-r--r--
+for scheme in http https; do
+    read_image etc/xdg/mimeapps.list | grep -Fx "x-scheme-handler/$scheme=$browser_desktop;"
+done
+read_image opt/Cyphra/cyphra.json | grep -Fq "\"edition\": \"$browser\"" || die 'Wrong Cyphra build'
 if (( security )); then
-    for path in "${browser[@]}"; do check_mode "$path" -rwxr-xr-x; done
-    if grep -Fxq firefox "$scratch/installed"; then die 'Duplicate browser'; fi
-    read_image etc/xdg/mimeapps.list | grep -Fx 'x-scheme-handler/https=org.cyphra.browser.desktop;'
     work_entry=$(read_image usr/share/applications/cyphra-public-work.desktop)
     [[ $work_entry == "$(<"$src/browser/cyphra-public-work.desktop")" ]] || die 'Wrong Cyphra Work entry'
-    read_image opt/Cyphra/cyphra.json
-elif grep -Fq '/cyphra' "$scratch/modes"; then
-    die 'Unexpected Cyphra installation'
+elif grep -Fq 'cyphra-public-work.desktop' "$scratch/modes"; then
+    die 'Work launcher on Cyphra Home'
 fi
 printf 'Verified %s with %s packages\n' "$edition" "$(wc -l < "$scratch/installed")"

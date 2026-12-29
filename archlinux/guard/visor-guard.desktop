@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=ThreatIntercept Guard
+Comment=Download or open the optional local malware scanner
+Exec=/usr/local/bin/visor-guard
+Icon=security-high
+Categories=System;Security;
+Keywords=Antivirus;Malware;Scanner;Protection;ThreatIntercept;
+Terminal=false
+StartupNotify=false
+Actions=Remove;
+
+[Desktop Action Remove]
+Name=Remove downloaded app
+Icon=edit-delete
+Exec=/usr/local/bin/visor-guard --remove

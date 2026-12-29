@@ -151,19 +151,42 @@ def clear_clipboard():
     dialog("--msgbox", "Plasma cleared the clipboard and its history.")
 
 
+PANEL = Path("/usr/local/lib/visor/Live.qml")
+CHOICES = {0: "desktop", 41: "password", 42: "install", 43: "updates", 44: "status",
+           45: "clipboard", 46: "guard", 47: "lab", 48: "guide", 49: "terminal"}
+
+
+def select_action():
+    lab = session() == "USB Lab"
+    if PANEL.is_file():
+        disk = shutil.disk_usage("/")
+        try:
+            result = subprocess.run(
+                ["/usr/bin/qml6", str(PANEL), "--", "lab" if lab else "usb",
+                 "enabled" if READY.exists() else "locked", "offline" if offline() else "live",
+                 str(disk.free // 2**20), str(disk.total // 2**20)], stdin=subprocess.DEVNULL,
+            )
+            if result.returncode in CHOICES:
+                return CHOICES[result.returncode]
+        except OSError:
+            pass
+    extra = ["lab", "Open Visor Lab"] if lab else ["guide", "Visor Guide"]
+    return dialog("--menu", dashboard(),
+                  "desktop", "Explore the desktop",
+                  "password", "Change root password" if READY.exists() else "Set root password",
+                  "install", "Install software",
+                  *extra,
+                  "updates", "Visor Updates",
+                  "status", "Session and privacy details",
+                  "clipboard", "Clear clipboard history",
+                  "guard", "ThreatIntercept Guard (optional)",
+                  "terminal", "Open a terminal",
+                  "--default", "desktop")
+
+
 def menu():
-    extra = ["lab", "Open Visor Lab"] if session() == "USB Lab" else []
     while True:
-        action = dialog("--menu", dashboard(),
-                        "desktop", "Explore the desktop",
-                        "password", "Change root password" if READY.exists() else "Set root password",
-                        "install", "Install software",
-                        *extra,
-                        "updates", "Visor Updates",
-                        "status", "Session and privacy details",
-                        "clipboard", "Clear clipboard history",
-                        "terminal", "Open a terminal",
-                        "--default", "desktop")
+        action = select_action()
         if action == "password":
             if READY.exists():
                 subprocess.Popen([KONSOLE, "--hold", "-e", "/usr/local/bin/visor-live", "--password"])
@@ -176,8 +199,14 @@ def menu():
             dialog("--msgbox", privacy())
         elif action == "clipboard":
             clear_clipboard()
-        elif action == "lab" and extra:
+        elif action == "guide":
+            subprocess.Popen(["/usr/bin/qml6", "/usr/share/visor/guide/Guide.qml"])
+            return
+        elif action == "lab" and session() == "USB Lab":
             subprocess.Popen([LAB])
+            return
+        elif action == "guard":
+            subprocess.Popen(["/usr/local/bin/visor-guard"])
             return
         elif action == "terminal":
             subprocess.Popen([KONSOLE])

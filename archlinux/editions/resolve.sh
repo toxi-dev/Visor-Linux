@@ -11,19 +11,23 @@ resolve_edition() {
         cybersecurity-lab) edition_name='Cybersecurity Lab'; edition_label=LAB; security=1; lab=1 ;;
         *) printf 'Unknown Visor edition: %s\n' "$2" >&2; return 2 ;;
     esac
-    manifests=("$src/editions/common.packages" "$src/updates/packages")
+    manifests=("$src/editions/common.packages" "$src/updates/packages"
+        "$src/browser/cyphra.packages" "$src/guard/packages")
     if (( usb )); then
         manifests+=("$src/live/packages" "$src/editions/usb-common.packages")
     else
         manifests+=("$src/installer/packages")
     fi
     if (( security )); then
-        manifests+=("$src/browser/cyphra.packages" "$src/editions/cybersecurity.packages")
+        browser=public
+        browser_desktop=org.cyphra.browser.desktop
+        manifests+=("$src/editions/cybersecurity.packages")
+    else
+        browser=home
+        browser_desktop=org.cyphra.home.desktop
+        manifests+=("$src/editions/$2.packages")
     fi
     if (( lab )); then
         manifests+=("$src/editions/cybersecurity-lab.packages")
-    fi
-    if (( ! security )); then
-        manifests+=("$src/editions/$2.packages")
     fi
 }

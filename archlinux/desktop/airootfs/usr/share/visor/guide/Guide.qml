@@ -11,7 +11,7 @@ ApplicationWindow {
     readonly property color accent: "#%ACCENT%"
     readonly property bool usb: edition === "usb" || edition === "usb-lab"
     readonly property bool lab: edition.endsWith("-lab")
-    readonly property bool cyphra: lab || edition === "cybersecurity"
+    readonly property bool usesPublic: lab || edition === "cybersecurity"
     readonly property string editionName: ({
         "home": "Home", "usb": "USB Live", "usb-lab": "USB Lab",
         "cybersecurity": "Cybersecurity", "cybersecurity-lab": "Cybersecurity Lab"
@@ -19,15 +19,33 @@ ApplicationWindow {
 
     title: "Visor Guide"
     color: "#101823"
-    width: Math.min(850, Screen.width - 40)
-    height: Math.min(540, Screen.height - 96)
-    minimumWidth: 560
-    minimumHeight: 340
+    readonly property bool compact: width < 720 || height < 455
+    width: Math.min(910, Screen.width - 32)
+    height: Math.min(590, Screen.height - 96)
+    minimumWidth: 470
+    minimumHeight: 300
     Component.onCompleted: {
         Qt.application.desktopFileName = "visor-guide"
         show()
     }
-    Shortcut { sequence: "Esc"; onActivated: guide.close() }
+    Shortcut {
+        sequence: "Ctrl+F"
+        onActivated: {
+            search.forceActiveFocus()
+            search.selectAll()
+        }
+    }
+    Shortcut {
+        sequence: "Esc"
+        onActivated: {
+            if (search.text.length > 0) {
+                search.clear()
+                navigation.forceActiveFocus()
+            } else {
+                guide.close()
+            }
+        }
+    }
 
     // All content is local. This window does not access the network, launch
     // external programs or request privileges.
@@ -39,7 +57,8 @@ ApplicationWindow {
                     ? ["Open Visor Live", "Select Visor Live on the panel to check free space, set a temporary root password or install software. Your settings and password reset on reboot."]
                     : ["Try it or install it", "In the live desktop, open Install Visor Linux to set up a blank disk in UEFI mode. The installer erases the selected drive. Back up your files first."],
                 ["Get connected", "Choose the network icon beside the clock to join Wi-Fi. Open System Settings to change the display, sound or trackpad."],
-                ["Find an app", "Press Meta (the Windows key) and start typing. Right-click Visor Guide on the panel for Visor Updates and System Settings."],
+                ["Quick access", "Right-click Visor Guide on the panel for updates, optional ThreatIntercept Guard and System Settings. Press Meta (the Windows key) to find any app."],
+                ["Adjust the display", "If a window is cut off, hold Meta and drag it with the left mouse button. In System Settings, open Display & Monitor to adjust resolution or scale."],
                 ["Make it yours", "Right-click the desktop to change the wallpaper. Right-click an open app on the panel and choose Pin to Task Manager."]
             ]
         },
@@ -49,11 +68,12 @@ ApplicationWindow {
                 ["Check for updates", "Open Visor Updates to review Arch packages. Connect to the network first. In Konsole, run visor-update --check to check without installing."],
                 usb
                     ? ["Add a package for this session", "In Visor Live, choose Set root password and follow the console prompts. Then choose Install software. Use the same password for sudo. Check space first, as upgrades can fill RAM."]
-                    : ["Install software", "Open Konsole and run sudo pacman -Syu tree to update and add the tree package. Substitute the package you need. On an installed system, enter your own password for sudo."],
-                ["Refresh live media", "Live changes disappear when you restart. To update the USB itself, download a newer Visor ISO and verify its SHA-256 checksum before writing the drive."],
-                cyphra
-                    ? ["Cyphra", "Right-click the browser on the panel to choose Personal or Work. Visor Updates does not update the bundled browser. Use a current browser for sensitive activity."]
-                    : ["Firefox", "Visor Updates also updates Firefox. Right-click its panel icon to open a private window."]
+                    : ["Install software", "In Konsole, run visor-update --install tree to upgrade and add the tree package. Substitute the package you need. On an installed system, enter your own password for sudo."],
+                ["ThreatIntercept Guard · optional", "Open ThreatIntercept Guard in Applications for an optional antivirus scanner. Review the download before installing it for your account. Live installs disappear at restart. A clean scan cannot guarantee safety."],
+                usesPublic
+                    ? ["Cyphra Public", "Right-click the browser on the panel to choose Personal or Work. Visor Updates does not update the bundled browser. Use a current browser for sensitive activity."]
+                    : ["Cyphra Home", "Web links open in Cyphra Home. Right-click the panel icon for a private window. The bundled engine needs a separate update. Use a current browser for sensitive activity."],
+                ["Refresh live media", "Live changes disappear when you restart. To update the USB itself, download a newer Visor ISO and verify its SHA-256 checksum before writing the drive."]
             ]
         },
         ...(usb ? [{
@@ -90,6 +110,7 @@ ApplicationWindow {
         {
             name: "Shortcuts",
             rows: [
+                ["Ctrl + F in Visor Guide", "Search all topics offline. Press Escape to clear your search or to close the guide."],
                 ["Meta + E", "Open Dolphin. Press F3 for a split view or Ctrl + L to type a path."],
                 ["Ctrl + Alt + T", "Open Konsole. Use Ctrl + Shift + C and Ctrl + Shift + V to copy and paste."],
                 ["Alt + Space", "Open KRunner to find applications, perform calculations or convert units."],
@@ -99,67 +120,145 @@ ApplicationWindow {
         }
     ]
 
+    readonly property string query: search.text.trim().toLowerCase()
+    readonly property var rows: {
+        if (!query)
+            return pages[Math.max(navigation.currentIndex, 0)].rows
+
+        const matches = []
+        const words = query.split(/\s+/)
+        for (const page of pages) {
+            for (const row of page.rows) {
+                const text = (page.name + " " + row.join(" ")).toLowerCase()
+                if (words.every(word => text.includes(word)))
+                    matches.push([row[0], row[1], page.name])
+            }
+        }
+        return matches
+    }
+    onRowsChanged: if (body && body.contentItem) body.contentItem.contentY = 0
+
     RowLayout {
         anchors.fill: parent
         spacing: 0
 
         ColumnLayout {
-            Layout.minimumWidth: guide.width >= 700 ? 218 : 180
+            Layout.minimumWidth: guide.compact ? 164 : 218
             Layout.maximumWidth: Layout.minimumWidth
             Layout.fillHeight: true
             spacing: 0
-            Image {
+            RowLayout {
                 Layout.fillWidth: true
-                Layout.preferredHeight: guide.height >= 480 ? 116 : 0
-                source: "../../wallpapers/Visor/contents/images/1920x1080.svg"
-                sourceSize: Qt.size(512, 288)
-                fillMode: Image.PreserveAspectCrop
-                clip: true
+                Layout.margins: guide.compact ? 12 : 20
+                spacing: 10
+                Image {
+                    source: "../../icons/hicolor/scalable/apps/visor.svg"
+                    sourceSize: Qt.size(40, 40)
+                    visible: !guide.compact
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Label {
+                        text: "Visor Linux"
+                        font.pixelSize: 19
+                        font.weight: Font.DemiBold
+                        color: "#eef4fc"
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: guide.editionName
+                        wrapMode: Text.Wrap
+                        color: guide.accent
+                        font.pixelSize: 13
+                    }
+                }
             }
-            Label {
-                Layout.leftMargin: 20
-                Layout.topMargin: 18
-                text: "Visor Linux"
-                font.pixelSize: 21
-                font.weight: Font.DemiBold
-                color: "#eef4fc"
+
+            TextField {
+                id: search
+                Layout.fillWidth: true
+                Layout.leftMargin: 12
+                Layout.rightMargin: 12
+                Layout.bottomMargin: 14
+                Layout.preferredHeight: 36
+                placeholderText: guide.compact ? "Find a topic" : "Find a topic    Ctrl+F"
+                Accessible.name: "Search the guide"
+                font.pixelSize: 13
+                color: "#f0f3f8"
+                selectByMouse: true
+                placeholderTextColor: "#adbccf"
+                leftPadding: 10
+                rightPadding: clearButton.visible ? 32 : 10
+                background: Rectangle {
+                    color: "#0b121c"
+                    radius: 7
+                    border.color: search.activeFocus ? guide.accent : "#334357"
+                }
+                ToolButton {
+                    id: clearButton
+                    visible: search.text.length > 0
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 32
+                    height: 32
+                    Accessible.name: "Clear search"
+                    contentItem: Label {
+                        text: "×"
+                        font.pixelSize: 19
+                        color: "#d0dbe8"
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    onClicked: {
+                        search.clear()
+                        search.forceActiveFocus()
+                    }
+                }
             }
-            Label {
-                Layout.leftMargin: 20
-                Layout.bottomMargin: 18
-                text: guide.editionName
-                color: guide.accent
-                font.pixelSize: 14
-            }
+
             ListView {
                 id: navigation
                 Layout.fillHeight: true
                 Layout.fillWidth: true
+                Layout.leftMargin: 10
+                Layout.rightMargin: 10
                 clip: true
                 focus: true
                 currentIndex: 0
                 model: guide.pages
-                onCurrentIndexChanged: if (body && body.contentItem) body.contentItem.contentY = 0
+                spacing: 3
+                ScrollBar.vertical: ScrollBar {}
                 delegate: ItemDelegate {
                     id: topic
                     required property var modelData
                     required property int index
                     width: ListView.view.width
-                    height: 40
-                    highlighted: ListView.isCurrentItem
-                    onClicked: navigation.currentIndex = index
-                    leftPadding: 20
+                    height: guide.compact ? 34 : 40
+                    highlighted: ListView.isCurrentItem && !guide.query
+                    Accessible.name: modelData.name
+                    onClicked: {
+                        search.clear()
+                        navigation.currentIndex = index
+                        navigation.forceActiveFocus()
+                    }
+                    leftPadding: 12
                     contentItem: Label {
                         text: topic.modelData.name
                         color: topic.highlighted ? guide.accent : "#c5cfdf"
                         font.pixelSize: 14
+                        font.weight: topic.highlighted ? Font.DemiBold : Font.Normal
                         verticalAlignment: Text.AlignVCenter
                     }
                     background: Rectangle {
-                        color: topic.highlighted ? "#203042" : (topic.hovered ? "#172435" : "transparent")
+                        radius: 7
+                        color: topic.highlighted ? Qt.alpha(guide.accent, 0.13)
+                                                 : (topic.hovered ? "#1b2a3d" : "transparent")
                         Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
                             width: 3
-                            height: parent.height
+                            height: 19
+                            radius: 1.5
                             color: guide.accent
                             visible: topic.highlighted
                         }
@@ -178,26 +277,83 @@ ApplicationWindow {
                 contentWidth: availableWidth
                 clip: true
                 ScrollBar.vertical.policy: contentHeight > height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+
                 ColumnLayout {
+                    id: article
+                    readonly property int inset: guide.compact ? 16 : 30
                     width: body.availableWidth
                     spacing: 0
-                    Label {
-                        Layout.margins: 28
+                    Rectangle {
                         Layout.fillWidth: true
-                        text: guide.pages[navigation.currentIndex].name
-                        color: "#f3f6fb"
-                        font.pixelSize: 26
-                        font.weight: Font.DemiBold
+                        Layout.preferredHeight: guide.compact ? 62 : 108
+                        Layout.bottomMargin: guide.compact ? 15 : 23
+                        color: "#101823"
+                        clip: true
+                        Image {
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.height * 2.8
+                            height: parent.height
+                            source: "../../wallpapers/Visor/contents/images/1920x1080.svg"
+                            sourceSize: Qt.size(640, 360)
+                            fillMode: Image.PreserveAspectCrop
+                            verticalAlignment: Image.AlignBottom
+                        }
+                        Rectangle {
+                            anchors.fill: parent
+                            gradient: Gradient {
+                                orientation: Gradient.Horizontal
+                                GradientStop { position: 0; color: "#172536" }
+                                GradientStop { position: 0.56; color: "#172536" }
+                                GradientStop { position: 1; color: "transparent" }
+                            }
+                        }
+                        Column {
+                            anchors.left: parent.left
+                            anchors.leftMargin: article.inset
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 4
+                            Label {
+                                visible: !guide.compact
+                                text: guide.query ? "OFFLINE SEARCH" : "VISOR GUIDE"
+                                font.pixelSize: 11
+                                font.letterSpacing: 1.65
+                                font.weight: Font.DemiBold
+                                color: guide.accent
+                            }
+                            Label {
+                                text: guide.query ? (guide.rows.length === 1 ? "1 result" : guide.rows.length + " results")
+                                                  : guide.pages[Math.max(0, navigation.currentIndex)].name
+                                color: "#f3f6fb"
+                                font.pixelSize: guide.compact ? 21 : 29
+                                font.weight: Font.DemiBold
+                            }
+                        }
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: article.inset
+                        Layout.rightMargin: article.inset
+                        visible: !guide.rows.length
+                        text: "Try a shorter search or choose a topic on the left."
+                        color: "#d0dbe8"
+                        wrapMode: Text.Wrap
                     }
                     Repeater {
-                        model: guide.pages[navigation.currentIndex].rows
+                        model: guide.rows
                         delegate: ColumnLayout {
                             required property var modelData
                             Layout.fillWidth: true
-                            Layout.leftMargin: 28
-                            Layout.rightMargin: 28
-                            Layout.bottomMargin: 20
+                            Layout.leftMargin: article.inset
+                            Layout.rightMargin: article.inset
+                            Layout.bottomMargin: guide.compact ? 15 : 20
                             spacing: 5
+                            Label {
+                                visible: !!parent.modelData[2]
+                                text: parent.modelData[2] || ""
+                                color: "#a7b6c8"
+                                font.pixelSize: 12
+                            }
                             Label {
                                 Layout.fillWidth: true
                                 color: guide.accent

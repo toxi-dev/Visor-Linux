@@ -41,18 +41,16 @@ if (( usb )); then
     "$source_dir/editions/usb-boot.sh" "$profile" "$edition_name"
 fi
 
-if (( security )); then
-    browser_cache=${VISOR_CYPHRA_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/visor-linux/cyphra}
-    "$source_dir/browser/stage.sh" "$root" "$(realpath -m -- "$browser_cache")"
-    # Archiso resets overlay permissions before installing packages.
-    {
-        printf '\nfile_permissions+=(\n'
-        while IFS= read -r -d '' executable; do
-            printf '    [%q]="0:0:755"\n' "${executable#"$root"}"
-        done < <(find "$root/opt/Cyphra" "$root/usr/bin/cyphra" -type f -perm /0111 -print0 | sort -z)
-        printf ')\n'
-    } >> "$profile/profiledef.sh"
-fi
+browser_cache=${VISOR_CYPHRA_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/visor-linux/cyphra}
+"$source_dir/browser/stage.sh" "$root" "$(realpath -m -- "$browser_cache")" "$browser"
+# Archiso resets overlay permissions before installing packages.
+{
+    printf '\nfile_permissions+=(\n'
+    while IFS= read -r -d '' executable; do
+        printf '    [%q]="0:0:755"\n' "${executable#"$root"}"
+    done < <(find "$root/opt/Cyphra" "$root/usr/bin/cyphra" -type f -perm /0111 -print0 | sort -z)
+    printf ')\n'
+} >> "$profile/profiledef.sh"
 if (( usb )); then
     "$source_dir/live/stage.sh" "$root" "$edition"
     cat >> "$profile/profiledef.sh" <<'EOF'
@@ -73,5 +71,6 @@ if (( lab )); then
     install -Dm0644 "$source_dir/lab/visor-lab.desktop" "$root/usr/share/applications/visor-lab.desktop"
     printf '\nfile_permissions+=(["/usr/local/bin/visor-lab"]="0:0:755")\n' >> "$profile/profiledef.sh"
 fi
+"$source_dir/guard/stage.sh" "$root"
 "$source_dir/desktop/stage.sh" "$root"
 printf '%s\n' "$profile"

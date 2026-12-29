@@ -53,5 +53,5 @@ if [[ -r /dev/kvm && -w /dev/kvm ]]; then acceleration=(-accel kvm -cpu host); f
 qemu-system-x86_64 -name 'Visor Linux' -machine q35 "${acceleration[@]}" -m 4096 -smp 4 \
     -drive "if=pflash,unit=0,format=raw,readonly=on,file=$code" \
     -drive "if=pflash,unit=1,format=raw,file=${vm//,/,,}/vars.fd" \
-    -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0 -device virtio-vga \
+    -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0 -device virtio-vga,xres=1440,yres=900 \
     -nic user,model=virtio-net-pci -boot strict=on "${media[@]}"

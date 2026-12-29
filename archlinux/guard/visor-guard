@@ -1,0 +1,167 @@
+#!/usr/bin/python3 -I
+"""Install and open the optional Guard standalone app for this user only."""
+
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+
+VERSION = "0.3.16"
+BUNDLE = f"ThreatIntercept-Guard-{VERSION}-Linux-x64"
+URL = f"https://github.com/toxi-dev/ThreatIntercept-Guard/releases/download/v{VERSION}/{BUNDLE}-standalone.tar.gz"
+SIZE = 29478309
+SHA256 = "bdd87924fad3dbe26e694f5e1a9c3677b3a7763dbce59abbf55262e0787e3757"
+PROGRAM = "ThreatInterceptGuard"
+PROGRAM_SHA256 = "1214f90db7ab2d694ba199d581e1e60c191562c40626563ff1a8ce2ebf24b7fd"
+BASE = Path.home() / ".local/share/visor-guard"
+CMDLINE = Path("/proc/cmdline")
+LIVE = Path("/run/archiso/airootfs")
+DIALOG = ["/usr/bin/kdialog", "--title", "ThreatIntercept Guard", "--desktopfile", "visor-guard"]
+
+
+class Cancelled(Exception):
+    pass
+
+
+def dialog(*args):
+    result = subprocess.run([*DIALOG, *args], stdin=subprocess.DEVNULL,
+                            capture_output=True, text=True)
+    if result.returncode:
+        raise Cancelled
+    return result.stdout.strip()
+
+
+def confirm(label, message):
+    dialog("--yes-label", label, "--no-label", "Cancel", "--yesno", message)
+
+
+def digest(path):
+    with path.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
+
+
+def extract(archive, temporary):
+    if archive.stat().st_size != SIZE or digest(archive) != SHA256:
+        raise ValueError("The Guard download failed verification. Nothing was installed.")
+    with tarfile.open(archive, "r:gz") as tar:
+        for member in tar:
+            if (not (member.isfile() or member.isdir())
+                    or member.name.split("/")[0] != BUNDLE or ".." in member.name.split("/")):
+                raise ValueError("Unexpected content in the Guard release.")
+            tar.extract(member, temporary, filter="data")
+    folder = temporary / BUNDLE
+    if digest(folder / PROGRAM) != PROGRAM_SHA256:
+        raise ValueError("Guard executable verification failed.")
+    (folder / ".visor-release").write_text(SHA256)
+    return folder
+
+
+def check_cancelled(reference):
+    status = subprocess.run([*reference, "wasCancelled"],
+                            capture_output=True, text=True, timeout=4)
+    if status.returncode or status.stdout.strip() != "false":
+        raise Cancelled
+
+
+def download(archive, reference):
+    with subprocess.Popen([
+        "/usr/bin/curl", "--disable", "--fail", "--silent", "--location",
+        "--proto", "=https", "--max-filesize", str(SIZE),
+        "--connect-timeout", "15", "--max-time", "180", "--output", archive, URL,
+    ]) as process:
+        try:
+            while True:
+                try:
+                    code = process.wait(timeout=0.5)
+                    break
+                except subprocess.TimeoutExpired:
+                    check_cancelled(reference)
+        finally:
+            if process.poll() is None:
+                process.kill()
+    check_cancelled(reference)
+    if code:
+        raise ValueError("Download failed. Check your connection, clock and free space, then retry.")
+
+
+def install():
+    if "systemd.mask=NetworkManager.service" in CMDLINE.read_text().split():
+        raise ValueError("Restart with networking enabled to download Guard.")
+    message = (f"Download Guard {VERSION} from toxi-dev/ThreatIntercept-Guard on GitHub?\n\n"
+               "Visor will verify the 28.1 MiB Linux download and install it for your "
+               "account. Monitoring is optional. For full signature coverage, set up "
+               "the malware engine and definitions separately in Guard.")
+    if LIVE.is_dir():
+        message += "\n\nThis live installation disappears when you restart."
+    confirm("Download and open", message)
+    BASE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if shutil.disk_usage(BASE).free < 128 * 1024**2:
+        raise ValueError("Allow 128 MiB of free space for download and setup.")
+    ref = dialog("--progressbar", "Downloading and verifying Guard…", "0").split()
+    if len(ref) != 2 or not re.fullmatch(r"org\.kde\.kdialog-[0-9]+", ref[0]) or ref[1] != "/ProgressDialog":
+        raise ValueError("Could not display download progress.")
+    bus = ["/usr/lib/qt6/bin/qdbus", *ref]
+    try:
+        with tempfile.TemporaryDirectory(dir=BASE) as job:
+            archive = Path(job) / "guard.tar.gz"
+            download(archive, bus)
+            folder = extract(archive, Path(job))
+            check_cancelled(bus)
+            folder.rename(BASE / VERSION)
+    finally:
+        subprocess.run([*bus, "close"], capture_output=True, timeout=4)
+
+
+def run(remove=False):
+    if os.geteuid() == 0:
+        sys.exit("Open ThreatIntercept Guard from your regular desktop account.")
+    os.umask(0o077)
+    folder = BASE / VERSION
+    marker = folder / ".visor-release"
+    if BASE.is_symlink() or folder.is_symlink():
+        raise ValueError("Linked Guard installation folders are unsupported.")
+    if not folder.exists():
+        if remove:
+            dialog("--msgbox", "This account has no Visor download of Guard to remove.")
+            return
+        install()
+    if marker.is_symlink() or not marker.is_file() or marker.read_text() != SHA256:
+        raise ValueError("This Guard folder was not recognized. Visor left it alone.")
+    if remove:
+        confirm("Remove app", f"Close Guard and stop any monitoring first. Remove the Guard {VERSION} "
+                "application folder? Separate settings, signatures, reports and quarantine stay in place.")
+        shutil.rmtree(folder)
+        dialog("--msgbox", "Guard application files removed. Open this shortcut to download again.")
+        return
+    program = folder / PROGRAM
+    if program.is_symlink() or not program.is_file() or digest(program) != PROGRAM_SHA256:
+        raise ValueError("Guard executable changed. Remove the app from its shortcut and download it again.")
+    os.chdir(folder)
+    os.execl(program, str(program))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--remove", action="store_true", help="remove the downloaded Guard app")
+    args = parser.parse_args()
+    try:
+        run(args.remove)
+    except Cancelled:
+        return 0
+    except (OSError, ValueError, tarfile.TarError, subprocess.SubprocessError) as error:
+        print(error, file=sys.stderr)
+        message = str(error) if isinstance(error, ValueError) else "Guard could not open. Check free space and permissions."
+        subprocess.run([*DIALOG, "--error", message])
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
