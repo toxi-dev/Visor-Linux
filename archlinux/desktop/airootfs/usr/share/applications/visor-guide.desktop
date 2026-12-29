@@ -1,0 +1,22 @@
+[Desktop Entry]
+Type=Application
+Name=Visor Guide
+GenericName=Desktop Help
+Comment=Explore this edition, shortcuts, privacy and system updates offline
+Keywords=Visor;help;guide;welcome;shortcuts;privacy;software;packages;
+Exec=/usr/bin/qml6 /usr/share/visor/guide/Guide.qml
+TryExec=/usr/bin/qml6
+Icon=help-browser
+Categories=Qt;KDE;Utility;
+StartupNotify=true
+Actions=Updates;Settings;
+
+[Desktop Action Updates]
+Name=Visor Updates
+Icon=system-software-update
+Exec=/usr/bin/konsole -e /usr/local/bin/visor-update --desktop
+
+[Desktop Action Settings]
+Name=System Settings
+Icon=preferences-system
+Exec=/usr/bin/systemsettings

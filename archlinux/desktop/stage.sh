@@ -25,15 +25,43 @@ while IFS= read -r -d '' file; do
     install -Dm0644 -- "$file" "$destination"
 done < <(find "$desktop/airootfs" -type f -print0)
 
+release=$(image_path etc/os-release)
+edition=home
+if [[ -f $release && ! -L $release ]]; then
+    edition=$(sed -n 's/^VARIANT_ID=//p' "$release")
+fi
+
+# Tint the same folded V for each edition. The three colours are the
+# highlight, the shadow and the thin, reflective edge of the artwork.
+case "$edition" in
+    home)              accent=63d5df; shadow=277c96; rim=a9f2f1 ;;
+    usb)               accent=53ddab; shadow=1b8273; rim=aef6d4 ;;
+    cybersecurity)     accent=86acff; shadow=3859a8; rim=c6dcff ;;
+    cybersecurity-lab) accent=ffb170; shadow=a15239; rim=ffe4bb ;;
+    usb-lab)           accent=b599ff; shadow=6852b8; rim=e6d7ff ;;
+    *) printf 'Unknown desktop edition: %s\n' "$edition" >&2; exit 2 ;;
+esac
+
+task_manager=$(image_path usr/share/plasma/look-and-feel/org.visorlinux.desktop/contents/plasmoidsetupscripts/org.kde.plasma.icontasks.js)
 if [[ -f $(image_path usr/share/applications/org.cyphra.browser.desktop) ]]; then
-    task_manager=$(image_path usr/share/plasma/look-and-feel/org.visorlinux.desktop/contents/plasmoidsetupscripts/org.kde.plasma.icontasks.js)
     sed -i 's/applications:firefox\.desktop/applications:org.cyphra.browser.desktop/' "$task_manager"
 fi
+if [[ $edition == usb || $edition == usb-lab ]]; then
+    sed -i 's/applications:systemsettings\.desktop/applications:visor-live.desktop/' "$task_manager"
+fi
+if [[ $edition == *-lab ]]; then
+    sed -i '/applications:visor-guide\.desktop/i\    "applications:visor-lab.desktop",' "$task_manager"
+fi
+
+guide=$(image_path usr/share/visor/guide/Guide.qml)
+sed -i "s/%EDITION%/$edition/g; s/%ACCENT%/$accent/g" "$guide"
 
 wallpaper=$(image_path usr/share/wallpapers/Visor/contents/images/1920x1080.svg)
 icon=$(image_path usr/share/icons/hicolor/scalable/apps/visor.svg)
 install -Dm0644 -- "$assets/visor-wallpaper.svg" "$wallpaper"
 install -Dm0644 -- "$assets/visor.svg" "$icon"
+sed -i "s/#63d5df/#$accent/g; s/#277c96/#$shadow/g; s/#a9f2f1/#$rim/g" "$wallpaper"
+sed -i "s/#8bc6d1/#$accent/g" "$icon"
 
 display_manager=$(image_path etc/systemd/system/display-manager.service)
 default_target=$(image_path etc/systemd/system/default.target)

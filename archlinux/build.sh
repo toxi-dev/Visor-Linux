@@ -3,7 +3,7 @@ set -euo pipefail
 umask 022
 
 if (( $# != 2 )); then
-    printf 'Usage: %s <home|usb|cybersecurity|cybersecurity-lab> <output-directory>\n' "$0" >&2
+    printf 'Usage: %s <home|usb|usb-lab|cybersecurity|cybersecurity-lab> <output-directory>\n' "$0" >&2
     exit 2
 fi
 

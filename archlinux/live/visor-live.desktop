@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Visor Live
+Comment=Manage this USB session, root password, software and privacy
+Icon=drive-removable-media-usb
+Exec=/usr/local/bin/visor-live
+Categories=System;
+Keywords=USB;Live;Password;Root;Software;Temporary;Clipboard;Privacy;
+Terminal=false
+StartupNotify=false

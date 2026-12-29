@@ -13,6 +13,7 @@ pacman_conf="pacman.conf"
 airootfs_image_type="squashfs"
 airootfs_image_tool_options=('-comp' 'zstd' '-Xcompression-level' '12' '-b' '1M')
 file_permissions=(
+    ["/usr/local/bin/visor-update"]="0:0:755"
     ["/etc/shadow"]="0:0:400"
     ["/etc/polkit-1/rules.d"]="0:102:750"
 )

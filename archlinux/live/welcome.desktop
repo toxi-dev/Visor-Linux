@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Visor Live
+Icon=drive-removable-media-usb
+Exec=/usr/local/bin/visor-live
+OnlyShowIn=KDE;
+NoDisplay=true
+Terminal=false

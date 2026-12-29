@@ -1,0 +1,8 @@
+# A practical portable workspace shared by both nonpersistent editions.
+ark
+kate
+lximage-qt
+qt6-imageformats
+exfatprogs
+rsync
+btop

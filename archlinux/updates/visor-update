@@ -1,0 +1,169 @@
+#!/usr/bin/python3 -I
+"""Review Arch updates as a desktop user. Only pacman runs through sudo."""
+
+import argparse
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+
+PACMAN = "/usr/bin/pacman"
+KEYRING = "visor-live-pacman-keyring.service"
+LIVE = Path("/run/archiso/airootfs")
+USB = Path("/usr/local/bin/visor-live")
+READY = Path("/run/visor-live-root-enabled")
+CYPHRA = Path("/opt/Cyphra/cyphra")
+CMDLINE = Path("/proc/cmdline")
+LOCK = Path("/var/lib/pacman/db.lck")
+
+
+class UpdateError(Exception):
+    pass
+
+
+def package_name(value):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9@._+-]*", value):
+        raise argparse.ArgumentTypeError("Enter a package name from the Arch repositories.")
+    return value
+
+
+def require_signed_packages():
+    # pacman-conf resolves Includes and prints normalized policy for explicit repo overrides.
+    config = subprocess.run(["/usr/bin/pacman-conf"], stdout=subprocess.PIPE, text=True)
+    if config.returncode:
+        raise UpdateError("Pacman could not read its configuration.")
+    policy = {line.split()[-1] for line in config.stdout.splitlines()
+              if line.startswith("SigLevel = Package")}
+    if policy != {"PackageRequired", "PackageTrustedOnly"}:
+        raise UpdateError("Visor Updates requires trusted package signatures on all configured repositories. "
+                          "Review the SigLevel settings in /etc/pacman.conf.")
+
+
+def preview(packages, live, check_only):
+    """Use a fresh database for both the update list and the transaction preview."""
+    with tempfile.TemporaryDirectory(prefix="visor-update-", dir="/tmp") as database:
+        env = dict(os.environ, PATH="/usr/bin", CHECKUPDATES_DB=database)
+        print("Checking the configured package mirrors…", flush=True)
+        result = subprocess.run(
+            ["/usr/bin/checkupdates", "--nocolor"], env=env,
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True,
+        )
+        if result.returncode == 2:
+            print("No package updates found.")
+            if not packages:
+                return False
+        elif result.returncode == 0 and result.stdout.strip():
+            updates = result.stdout.splitlines()
+            print(f"\nAvailable updates ({len(updates)})")
+            for line in updates:
+                print("  " + "".join(c for c in line if c.isprintable()))
+        else:
+            raise UpdateError("Check your connection, clock, mirror access and free space in /tmp. "
+                              "The package check could not finish.")
+
+        if check_only:
+            return False
+        if live or packages:
+            # Preview includes new dependencies. Only pacman's final prompt is authoritative.
+            plan = subprocess.run(
+                [PACMAN, "--dbpath", database, "-Sup", "--print-format", "%s", *packages],
+                env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True,
+            )
+            if plan.returncode:
+                raise UpdateError("Pacman could not resolve the transaction. Check the names and messages above.")
+            sizes = plan.stdout.splitlines()
+            if not sizes:
+                print("Pacman found nothing to install.")
+                return False
+            if not all(size.isascii() and size.isdigit() for size in sizes):
+                raise UpdateError("Pacman returned an unreadable download estimate.")
+            download = sum(map(int, sizes))
+            estimate = (f"{download / 1024:.1f} KiB" if download < 2**20
+                        else f"{download / 2**20:.1f} MiB")
+            print(f"Estimated download  {estimate}")
+            if live:
+                free = shutil.disk_usage("/").free
+                print(f"Live writable space  {free / 2**20:.1f} MiB")
+                if download >= free:
+                    raise UpdateError("Even the download would fill this session. Boot a newer ISO or free some space.")
+                print("Check pacman's total installed size before accepting. Allow room for the\n"
+                      "download, unpacked files and temporary work. A live session uses RAM.")
+    return True
+
+
+def update(args):
+    if os.geteuid() == 0:
+        raise UpdateError("Run visor-update from your regular account. It requests sudo when needed.")
+
+    live = LIVE.is_dir()
+    print("Visor Updates\n")
+    if live:
+        print("Live session · Package changes disappear on restart. The ISO stays unchanged.")
+    if CYPHRA.is_file():
+        print("The bundled Cyphra browser requires a separate update.")
+    if live and "systemd.mask=NetworkManager.service" in CMDLINE.read_text().split():
+        raise UpdateError("Offline boot selected. Restart with the regular live option to use package mirrors.")
+
+    require_signed_packages()
+    packages = ["--needed", "--", *args.install] if args.install else []
+    if args.install:
+        print("Requested packages  " + ", ".join(args.install))
+    if not preview(packages, live, args.check):
+        return 0
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        raise UpdateError("Use an interactive terminal to review and install updates.")
+    if LOCK.exists():
+        raise UpdateError("Pacman is locked. Wait for any other package operation to finish.")
+    if live:
+        if subprocess.run(["/usr/bin/systemctl", "is-active", "--quiet", KEYRING]).returncode:
+            raise UpdateError(f"Package signing keys are not ready. Wait and retry or run systemctl status {KEYRING}.")
+        if USB.is_file():
+            if not READY.exists():
+                raise UpdateError("Set your temporary root password in Visor Live or run "
+                                  "visor-live --password, then try again.")
+            print("Enter the temporary root password when sudo asks.")
+    print("\nPacman will refresh the system databases and ask you to review the full upgrade.")
+    if input("Continue to pacman? [y/N] ").strip().lower() not in ("y", "yes"):
+        print("Cancelled before any system changes.")
+        return 0
+    result = subprocess.run(["/usr/bin/sudo", "--", PACMAN, "-Syu", *packages])
+    if result.returncode:
+        raise UpdateError("The transaction was cancelled or failed. Review pacman's messages above.\n"
+                          "Resolve any errors and retry a full upgrade. Keep signature checks enabled.")
+    if live:
+        print("Live changes last only until restart.")
+    else:
+        print("Review pacman's messages. Restart after a kernel upgrade.")
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="list pending updates without elevation")
+    mode.add_argument("--install", type=package_name, nargs="+", metavar="PACKAGE",
+                      help="add repository packages in the full upgrade transaction")
+    parser.add_argument("--desktop", action="store_true", help="wait for Enter before closing the terminal")
+    args = parser.parse_args()
+    try:
+        return update(args)
+    except (OSError, UpdateError) as error:
+        print(f"\n{error}", file=sys.stderr)
+        return 1
+    except (EOFError, KeyboardInterrupt):
+        print("\nInterrupted. Check pacman's output before retrying.", file=sys.stderr)
+        return 130
+    finally:
+        if args.desktop and sys.stdin.isatty():
+            try:
+                input("\nPress Enter to close. ")
+            except (EOFError, KeyboardInterrupt):
+                pass
+
+
+if __name__ == "__main__":
+    sys.exit(main())

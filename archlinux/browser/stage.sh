@@ -9,10 +9,10 @@ fi
 
 root=$(realpath -e -- "$1")
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-version=0.8.9
+version=0.9.1
 asset=Cyphra-Public-$version-linux-x64.tar.gz
 release=https://github.com/toxi-dev/Cyphra/releases/download/v$version
-digest=9eecaa5ebb8c3c267085c97c6fa0b3497053deda29affd84fb55b41a132b1706
+digest=c7203c8cbd50d4b8be1712b00ae42f78d9a04097ced67417864cc6f4260fee97
 mkdir -p -- "$2"
 cache=$(realpath -e -- "$2")
 

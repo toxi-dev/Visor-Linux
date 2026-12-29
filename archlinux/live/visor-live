@@ -1,0 +1,218 @@
+#!/usr/bin/python3 -I
+"""Visor Live controls for a temporary USB desktop."""
+
+import argparse
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+
+SOURCE = Path("/run/archiso/airootfs/etc/os-release")
+READY = Path("/run/visor-live-root-enabled")
+UNLOCK = "/usr/local/lib/visor/live-unlock"
+KONSOLE = "/usr/bin/konsole"
+UPDATER = "/usr/local/bin/visor-update"
+LAB = "/usr/local/bin/visor-lab"
+SYSTEMCTL = "/usr/bin/systemctl"
+TITLE = "Visor Live"
+SETUP = ("Visor will switch to a text console for two minutes. Choose a unique root "
+         "password and type it twice. Password characters stay hidden.\n\n"
+         "Use this password for sudo. It expires on reboot. Administrator commands "
+         "can write to physical disks.")
+
+
+def dialog(*args):
+    result = subprocess.run(
+        ["/usr/bin/kdialog", "--title", TITLE, "--desktopfile", "visor-live", *args],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True,
+    )
+    if result.returncode == 0:
+        return result.stdout.removesuffix("\n")
+    if result.returncode in (1, 2):
+        return None
+    raise OSError("Could not open Visor Live.")
+
+
+def output(*args):
+    result = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True,
+                            text=True, timeout=5, env=dict(os.environ, LC_ALL="C"))
+    return result.stdout.strip()
+
+
+def session():
+    release = SOURCE.read_text().splitlines() if SOURCE.is_file() else []
+    if "ID=visor" in release:
+        if "VARIANT_ID=usb-lab" in release:
+            return "USB Lab"
+        if "VARIANT_ID=usb" in release:
+            return "USB Live"
+    raise RuntimeError("Start a Visor Linux USB Live or USB Lab session first.")
+
+
+def offline():
+    return "systemd.mask=NetworkManager.service" in Path("/proc/cmdline").read_text().split()
+
+
+def space():
+    disk = shutil.disk_usage("/")
+    return f"{disk.free / 2**20:.0f} MiB free of {disk.total / 2**20:.0f} MiB"
+
+
+def dashboard():
+    state = "enabled" if READY.exists() else "locked"
+    boot = "Offline boot" if offline() else "Live session"
+    return (f"{session()}    ·    {boot}    ·    Root {state}\n"
+            f"Temporary storage    {space()}\n\n"
+            "Apps, passwords and local changes disappear at restart.\n"
+            "Files you save to other drives stay there.")
+
+
+def privacy():
+    def service(name):
+        return output(SYSTEMCTL, "is-active", name + ".service") or "unknown"
+
+    swaps = Path("/proc/swaps").read_text().splitlines()[1:]
+    mode = "Copied to RAM" if "copytoram=y" in Path("/proc/cmdline").read_text().split() else "USB media"
+    mounts = output(SYSTEMCTL, "is-enabled", "udisks2.service")
+    memory = next((int(line.split()[1]) // 1024 for line in Path("/proc/meminfo").read_text().splitlines()
+                   if line.startswith("MemAvailable:")), "?")
+    return (f"{dashboard()}\n\n"
+            f"Boot source    {mode}\n"
+            f"Available memory    {memory} MiB\n"
+            f"Firewall service    {service('nftables')}\n"
+            f"NetworkManager    {service('NetworkManager')}\n"
+            f"Disk automount service    {mounts or 'unknown'}\n"
+            f"Active swap devices    {len(swaps)}\n"
+            f"Package keyring service    {service('visor-live-pacman-keyring')}\n\n"
+            "Free storage is a limit on temporary writes. Those writes use memory.\n"
+            "External drives and network services can retain records of your activity.")
+
+
+def setup(graphical):
+    if READY.exists():
+        return True
+    if graphical:
+        if dialog("--yes-label", "Set password", "--no-label", "Cancel", "--yesno", SETUP) is None:
+            return False
+    else:
+        print(SETUP)
+        if not sys.stdin.isatty() or input("Continue? [y/N] ").strip().lower() not in ("y", "yes"):
+            return False
+    result = subprocess.run(["/usr/bin/sudo", "-n", "--", UNLOCK], stdin=subprocess.DEVNULL)
+    if graphical:
+        # Plasma needs a moment to restore display geometry after the VT switch.
+        time.sleep(0.9)
+    if result.returncode or not READY.exists():
+        raise RuntimeError("Password setup did not finish. Use the local keyboard and make sure "
+                           "console 9 is free. Reopen Visor Live to try again.")
+    text = "Root password set until restart.\nUse this password with sudo or sudo -i."
+    if graphical:
+        dialog("--msgbox", text)
+    else:
+        print(text)
+    return True
+
+
+def software(install):
+    if offline():
+        dialog("--sorry", "Package downloads are off in this session. Restart with a network-enabled boot option.")
+        return False
+    args = [KONSOLE, "-e", UPDATER, "--desktop"]
+    if install:
+        names = dialog("--inputbox", "Enter Arch package names separated by spaces, for example tree.\n"
+                       "A full system update is included. Check the size before installing.", "")
+        if names is None:
+            return False
+        packages = names.split()
+        if not packages or not all(re.fullmatch(r"[a-z0-9][a-z0-9@._+-]*", name) for name in packages):
+            dialog("--sorry", "Enter package names only. Leave out commands, options and file paths.")
+            return False
+        args.extend(["--install", *packages])
+        if not setup(True):
+            return False
+    subprocess.Popen(args)
+    return True
+
+
+def clear_clipboard():
+    if dialog("--yes-label", "Clear", "--no-label", "Cancel", "--yesno",
+              "Clear the current Plasma clipboard and its history? Copies held by apps may remain.") is None:
+        return
+    for action in ("clearClipboardContents", "clearClipboardHistory"):
+        result = subprocess.run(["/usr/lib/qt6/bin/qdbus", "org.kde.klipper", "/klipper",
+                                 "org.kde.klipper.klipper." + action], timeout=5)
+        if result.returncode:
+            dialog("--sorry", "Plasma could not clear the clipboard. Open Clipboard in the system tray to check it.")
+            return
+    dialog("--msgbox", "Plasma cleared the clipboard and its history.")
+
+
+def menu():
+    extra = ["lab", "Open Visor Lab"] if session() == "USB Lab" else []
+    while True:
+        action = dialog("--menu", dashboard(),
+                        "desktop", "Explore the desktop",
+                        "password", "Change root password" if READY.exists() else "Set root password",
+                        "install", "Install software",
+                        *extra,
+                        "updates", "Visor Updates",
+                        "status", "Session and privacy details",
+                        "clipboard", "Clear clipboard history",
+                        "terminal", "Open a terminal",
+                        "--default", "desktop")
+        if action == "password":
+            if READY.exists():
+                subprocess.Popen([KONSOLE, "--hold", "-e", "/usr/local/bin/visor-live", "--password"])
+                return
+            setup(True)
+        elif action in ("install", "updates"):
+            if software(action == "install"):
+                return
+        elif action == "status":
+            dialog("--msgbox", privacy())
+        elif action == "clipboard":
+            clear_clipboard()
+        elif action == "lab" and extra:
+            subprocess.Popen([LAB])
+            return
+        elif action == "terminal":
+            subprocess.Popen([KONSOLE])
+            return
+        else:
+            return
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--password", action="store_true", help="set or change this boot's root password")
+    mode.add_argument("--status", action="store_true", help="print session and privacy details")
+    args = parser.parse_args()
+    try:
+        if os.geteuid() == 0:
+            raise RuntimeError("Run visor-live as the live desktop user.")
+        session()
+        if args.status:
+            print(privacy())
+        elif args.password:
+            if READY.exists():
+                return subprocess.run(["/usr/bin/sudo", "--", "/usr/bin/passwd", "root"]).returncode
+            return 0 if setup(False) else 1
+        else:
+            menu()
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        print(error, file=sys.stderr)
+        if not (args.status or args.password) and isinstance(error, RuntimeError):
+            dialog("--error", str(error))
+        return 1
+    except (EOFError, KeyboardInterrupt):
+        return 130
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,68 @@
+#!/usr/bin/python3 -I
+"""Start the one-time USB password prompt on a separate Linux console."""
+
+import fcntl
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+
+SOURCE = Path("/run/archiso/airootfs/etc/os-release")
+READY = Path("/run/visor-live-root-enabled")
+LOCK = Path("/run/visor-live-unlock.lock")
+SHADOW = Path("/etc/shadow")
+ACTIVE = Path("/sys/class/tty/tty0/active")
+CONSOLE = "9"  # Beyond systemd's automatic gettys.
+ENV = {"PATH": "/usr/bin", "HOME": "/root", "TERM": "linux", "LC_ALL": "C"}
+
+
+def pristine():
+    with SHADOW.open(encoding="utf-8") as shadow:
+        for line in shadow:
+            if line.startswith("root:"):
+                return line.split(":", 2)[1] in {"!", "!!", "*", "!*"}
+    return False
+
+
+def main():
+    if len(sys.argv) != 1 or os.getuid() != 0 or os.geteuid() != 0:
+        return 1
+    source = SOURCE.read_text().splitlines()
+    if "ID=visor" not in source or not {"VARIANT_ID=usb", "VARIANT_ID=usb-lab"}.intersection(source):
+        return 1
+    os.chdir("/")
+    os.umask(0o077)
+    with LOCK.open("a", encoding="ascii") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if READY.exists() or not pristine():
+            return 1
+        previous = ACTIVE.read_text().strip()
+        if not re.fullmatch(r"tty[1-9][0-9]?", previous) or previous == "tty" + CONSOLE:
+            return 1
+        # The caller cannot pipe passwords into passwd. Never force a busy VT.
+        try:
+            subprocess.run(
+                ["/usr/bin/openvt", "-c", CONSOLE, "-s", "-w", "--",
+                 "/usr/bin/timeout", "--foreground", "120", "/usr/bin/passwd", "root"],
+                env=ENV, stdin=subprocess.DEVNULL, check=False,
+            )
+        finally:
+            # openvt -s -w normally switches back itself.
+            if ACTIVE.read_text().strip() == "tty" + CONSOLE:
+                subprocess.run(["/usr/bin/chvt", previous[3:]], env=ENV, check=False)
+        status = subprocess.check_output(
+            ["/usr/bin/passwd", "-S", "root"], env=ENV, text=True,
+        ).split()
+        if status[:2] != ["root", "P"]:
+            return 1
+        READY.touch(mode=0o600, exist_ok=False)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, subprocess.SubprocessError):
+        sys.exit("Visor could not start console password setup.")

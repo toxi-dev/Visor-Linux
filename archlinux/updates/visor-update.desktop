@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Visor Updates
+Comment=Check Arch packages and review a full system upgrade
+Exec=/usr/bin/konsole -e /usr/local/bin/visor-update --desktop
+Icon=system-software-update
+Terminal=false
+StartupNotify=false
+Categories=System;PackageManager;
+Keywords=update;upgrade;software;packages;pacman;

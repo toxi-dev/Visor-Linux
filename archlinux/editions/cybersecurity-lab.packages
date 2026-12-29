@@ -16,3 +16,26 @@ lnav
 strace
 lsof
 jq
+
+# Local evidence, damaged media and file triage
+ddrescue
+foremost
+libewf
+rhash
+qpdf
+mediainfo
+ripgrep
+sqlite
+7zip
+pv
+
+# System health, hardware inventory and local resource usage
+arch-audit
+bmon
+btop
+iotop-c
+ncdu
+nvtop
+pciutils
+usbutils
+lm_sensors

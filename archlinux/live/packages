@@ -1,0 +1,6 @@
+# Temporary administrator and control centre for USB editions
+kbd
+kdialog
+python
+qt6-tools
+sudo

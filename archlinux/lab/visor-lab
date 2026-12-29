@@ -1,0 +1,88 @@
+#!/usr/bin/python3 -I
+"""Run local, user-selected analysis tools without a shell or elevation."""
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+
+FILES = {
+    "checksum": ("Calculate SHA-256", "sha256sum", "--"),
+    "metadata": ("Read file metadata", "vendor_perl/exiftool", "-G1", "-s"),
+    "media": ("Inspect audio or video", "mediainfo"),
+    "pdf": ("Check PDF structure", "qpdf", "--check"),
+    "capture": ("Summarize a saved packet capture", "capinfos"),
+    "wireshark": ("Open a saved capture in Wireshark", "wireshark", "-r"),
+    "evidence": ("Read EWF image information", "ewfinfo"),
+}
+MONITORS = {
+    "resources": ("CPU, memory and processes", "btop"),
+    "gpu": ("GPU activity", "nvtop"),
+    "interfaces": ("Interface bandwidth", "bmon"),
+    "usage": ("Home folder space · read only", "ncdu", "-r", "-r", "-x"),
+    "hardware": ("PCI hardware and kernel drivers", "lspci", "-k"),
+    "usb": ("Connected USB devices", "lsusb"),
+}
+ACTIONS = {**FILES, **MONITORS}
+
+
+def dialog(*args):
+    result = subprocess.run(
+        ["/usr/bin/kdialog", "--title", "Visor Lab Tools", "--desktopfile", "visor-lab", *args],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True,
+    )
+    if result.returncode in (1, 2):
+        return None
+    if result.returncode:
+        raise RuntimeError("The Lab window could not open.")
+    return result.stdout.removesuffix("\n")
+
+
+def command(action, filename=None):
+    _, executable, *args = ACTIONS[action]
+    if action in FILES:
+        # Always pass an absolute regular file as a single argument.
+        path = Path(filename).resolve(strict=True)
+        if not path.is_file() or not os.access(path, os.R_OK):
+            raise ValueError("Select a readable file. Devices and folders are not supported.")
+        args.append(str(path))
+    elif action == "usage":
+        args.append(str(Path.home()))
+    cmd = ["/usr/bin/" + executable, *args]
+    if action == "wireshark":
+        return cmd
+    return ["/usr/bin/konsole", "--hold", "-e", *cmd]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", nargs="?", choices=ACTIONS)
+    action = parser.parse_args().action
+    if os.geteuid() == 0:
+        sys.exit("Open Visor Lab Tools as a desktop user.")
+    if not action:
+        choices = [item for key, (title, *_) in ACTIONS.items() for item in (key, title)]
+        action = dialog("--menu", "Choose a local task. Work on a copy of your file.\n"
+                        "Reports may contain private information.", *choices)
+        if not action:
+            return
+    if action not in ACTIONS:
+        sys.exit("Unknown action.")
+    filename = None
+    if action in FILES:
+        filename = dialog("--getopenfilename", str(Path.home()))
+        if not filename:
+            return
+    try:
+        subprocess.Popen(command(action, filename))
+    except (OSError, ValueError):
+        dialog("--error", "Could not open this task. Check the selected file and installed tools.")
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (RuntimeError, OSError) as exc:
+        sys.exit(str(exc))

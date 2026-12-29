@@ -4,12 +4,8 @@ set -euo pipefail
 export LC_ALL=C
 
 die() { printf '%s\n' "$*" >&2; exit 1; }
-[[ $# == 2 ]] || die "Usage: $0 <home|usb|cybersecurity|cybersecurity-lab> <image.iso>"
+[[ $# == 2 ]] || die "Usage: $0 <home|usb|usb-lab|cybersecurity|cybersecurity-lab> <image.iso>"
 edition=$1
-case "$edition" in
-    home|usb|cybersecurity|cybersecurity-lab) ;;
-    *) die "Unknown edition: $edition" ;;
-esac
 iso=$(realpath -e -- "$2")
 src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 scratch=$(mktemp -d)
@@ -33,25 +29,30 @@ read_image etc/os-release > "$scratch/release"
 grep -Fxq 'ID=visor' "$scratch/release" || die 'Wrong distribution'
 grep -Fxq "VARIANT_ID=$edition" "$scratch/release" || die 'Wrong edition'
 
-manifests=("$src/editions/common.packages" "$src/editions/$edition.packages")
-if [[ $edition != usb ]]; then manifests+=("$src/installer/packages"); fi
-if [[ $edition == cybersecurity* ]]; then manifests+=("$src/browser/cyphra.packages"); fi
-if [[ $edition == cybersecurity-lab ]]; then manifests+=("$src/editions/cybersecurity.packages"); fi
+# shellcheck source=../editions/resolve.sh
+source "$src/editions/resolve.sh"
+resolve_edition "$src" "$edition"
 awk '{ sub(/#.*/, "") } NF {print $1}' "${manifests[@]}" | sort -u > "$scratch/expected"
 awk '{print $1}' "$scratch/packages" | sort -u > "$scratch/installed"
 missing=$(comm -23 "$scratch/expected" "$scratch/installed")
 [[ -z $missing ]] || die "Missing packages: $missing"
-if [[ $edition != cybersecurity-lab ]] && grep -Exq 'wireshark-qt|tcpdump|volatility3|clamav' "$scratch/installed"; then
+if (( ! lab )) && grep -Exq 'wireshark-qt|tcpdump|volatility3|clamav' "$scratch/installed"; then
     die 'Unexpected Lab tools'
 fi
-if [[ $edition != cybersecurity* ]] && grep -Exq 'lynis|sleuthkit|yara' "$scratch/installed"; then
+if (( ! security )) && grep -Exq 'lynis|sleuthkit|yara' "$scratch/installed"; then
     die 'Unexpected audit tools'
 fi
 
 # Check the actual modes in SquashFS. Archiso may change overlay permissions.
 installer=(usr/local/bin/visor-installer usr/local/lib/visor/installer/{install,finalize}.py)
 browser=(usr/bin/cyphra opt/Cyphra/{cyphra,runtime/librewolf,runtime/librewolf-bin})
-unsquashfs -lln -o "$offset" "$iso" "${installer[@]}" "${browser[@]}" \
+extras=(usr/local/bin/visor-update usr/local/bin/visor-lab usr/local/bin/visor-live
+    usr/local/lib/visor/live-unlock etc/sudoers.d/10-visor-usb etc/xdg/autostart/visor-live.desktop
+    usr/share/applications/visor-update.desktop usr/share/applications/visor-lab.desktop
+    etc/systemd/system/visor-live-pacman-keyring.service)
+lab_commands=(usr/bin/{btop,nvtop,lspci,lsusb,ncdu,bmon,qpdf,mediainfo,ewfinfo,capinfos,wireshark,sha256sum,vendor_perl/exiftool})
+if (( lab )); then extras+=("${lab_commands[@]}"); fi
+unsquashfs -lln -o "$offset" "$iso" "${extras[@]}" "${installer[@]}" "${browser[@]}" \
     etc/sudoers.d/10-visor-live etc/xdg/autostart/visor-welcome.desktop \
     usr/share/wallpapers/Visor/contents/images/1920x1080.svg > "$scratch/modes"
 check_mode() {
@@ -60,16 +61,39 @@ check_mode() {
         die "Bad mode, ownership or missing file: $1"
 }
 check_mode usr/share/wallpapers/Visor/contents/images/1920x1080.svg -rw-r--r--
-if [[ $edition == usb ]]; then
+check_mode usr/local/bin/visor-update -rwxr-xr-x
+check_mode usr/share/applications/visor-update.desktop -rw-r--r--
+check_mode etc/systemd/system/visor-live-pacman-keyring.service -rw-r--r--
+if (( lab )); then
+    for path in "${lab_commands[@]}"; do
+        awk -v file="squashfs-root/$path" '
+            $NF == file && $1 ~ /^-..x..x..x$/ && $2 == "0/0" {found=1}
+            END {exit !found}' "$scratch/modes" || die "Missing Lab executable: $path"
+    done
+    check_mode usr/local/bin/visor-lab -rwxr-xr-x
+    check_mode usr/share/applications/visor-lab.desktop -rw-r--r--
+elif grep -Fq 'visor-lab' "$scratch/modes"; then
+    die 'Unexpected Lab launcher'
+fi
+if (( usb )); then
+    check_mode etc/sudoers.d/10-visor-usb -r--r-----
+    check_mode usr/local/lib/visor/live-unlock -rwxr-xr-x
+    check_mode usr/local/bin/visor-live -rwxr-xr-x
+    check_mode etc/xdg/autostart/visor-live.desktop -rw-r--r--
+    usb_sudoers=$(read_image etc/sudoers.d/10-visor-usb)
+    [[ $usb_sudoers == "$(<"$src/live/10-visor-usb")" ]] || die 'Wrong USB sudo policy'
     if grep -Eq 'visor-installer|10-visor-live|visor-welcome|lib/visor/installer' "$scratch/modes"; then
-        die 'Unexpected live installer or sudo access'
+        die 'Unexpected installer or unrestricted live sudo'
     fi
 else
+    if grep -Eq '10-visor-usb|live-unlock|bin/visor-live' "$scratch/modes"; then
+        die 'USB tools in installable edition'
+    fi
     for path in "${installer[@]}"; do check_mode "$path" -rwxr-xr-x; done
     check_mode etc/xdg/autostart/visor-welcome.desktop -rw-r--r--
     check_mode etc/sudoers.d/10-visor-live -r--r-----
 fi
-if [[ $edition == cybersecurity* ]]; then
+if (( security )); then
     for path in "${browser[@]}"; do check_mode "$path" -rwxr-xr-x; done
     if grep -Fxq firefox "$scratch/installed"; then die 'Duplicate browser'; fi
     read_image etc/xdg/mimeapps.list | grep -Fx 'x-scheme-handler/https=org.cyphra.browser.desktop;'

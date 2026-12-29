@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Application
+Name=Visor Lab Tools
+GenericName=Local analysis and system diagnostics
+Comment=Inspect local files, read saved captures and monitor this computer
+Keywords=Lab;metadata;SHA256;files;diagnostics;Wireshark;resources;hardware;
+Icon=utilities-system-monitor
+Exec=/usr/local/bin/visor-lab
+TryExec=/usr/local/bin/visor-lab
+Categories=Qt;KDE;System;Monitor;
+Terminal=false
+StartupNotify=false
+Actions=Checksum;Resources;
+
+[Desktop Action Checksum]
+Name=Calculate a file checksum
+Exec=/usr/local/bin/visor-lab checksum
+
+[Desktop Action Resources]
+Name=View system activity
+Exec=/usr/local/bin/visor-lab resources

@@ -3,20 +3,15 @@ set -euo pipefail
 umask 022
 
 if (( $# != 2 )); then
-    printf 'Usage: %s <home|usb|cybersecurity|cybersecurity-lab> <new-profile-directory>\n' "$0" >&2
+    printf 'Usage: %s <home|usb|usb-lab|cybersecurity|cybersecurity-lab> <new-profile-directory>\n' "$0" >&2
     exit 2
 fi
 
 edition=$1
-case "$edition" in
-    home) edition_name=Home; edition_label=HOME ;;
-    usb) edition_name='USB Live'; edition_label=USB ;;
-    cybersecurity) edition_name=Cybersecurity; edition_label=CYB ;;
-    cybersecurity-lab) edition_name='Cybersecurity Lab'; edition_label=LAB ;;
-    *) printf 'Unknown Visor edition: %s\n' "$edition" >&2; exit 2 ;;
-esac
-
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=editions/resolve.sh
+source "$source_dir/editions/resolve.sh"
+resolve_edition "$source_dir" "$edition"
 profile=$(realpath -m -- "$2")
 mkdir -- "$profile"
 cp -a -- "$source_dir/profile/." "$profile/"
@@ -30,51 +25,23 @@ sed -i \
     "$profile/syslinux/syslinux.cfg" \
     "$profile/airootfs/etc/os-release"
 
-package_lists=("$source_dir/editions/common.packages")
-if [[ "$edition" != usb ]]; then
-    package_lists+=("$source_dir/installer/packages")
-fi
-if [[ "$edition" == cybersecurity || "$edition" == cybersecurity-lab ]]; then
-    package_lists+=("$source_dir/browser/cyphra.packages")
-fi
-if [[ "$edition" == cybersecurity-lab ]]; then
-    package_lists+=("$source_dir/editions/cybersecurity.packages")
-fi
-package_lists+=("$source_dir/editions/$edition.packages")
 awk '
     { sub(/#.*/, "") }
     NF == 0 { next }
     NF != 1 || $1 !~ /^[a-z0-9][a-z0-9@._+-]*$/ { exit 1 }
     !seen[$1]++ { print $1 }
-' "${package_lists[@]}" \
+' "${manifests[@]}" \
     > "$profile/packages.x86_64"
 
 root="$profile/airootfs"
 ln -s -- /usr/share/zoneinfo/UTC "$root/etc/localtime"
 cp -a -- "$source_dir/privacy/airootfs/." "$root/"
-if [[ "$edition" == usb ]]; then
+if (( usb )); then
     cp -a -- "$source_dir/privacy/usb-airootfs/." "$root/"
-    sed -i '/archisosearchuuid=/s/$/ cow_spacesize=512M/' \
-        "$profile/efiboot/loader/entries/01-visor.conf" \
-        "$profile/syslinux/syslinux.cfg"
-    cat > "$profile/efiboot/loader/entries/02-visor-ram.conf" <<'EOF'
-title Visor Linux USB Live (copy media to RAM)
-sort-key visor-ram
-linux /%INSTALL_DIR%/boot/%ARCH%/vmlinuz-linux
-initrd /%INSTALL_DIR%/boot/%ARCH%/initramfs-linux.img
-options archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% copytoram=y cow_spacesize=512M
-EOF
-    cat >> "$profile/syslinux/syslinux.cfg" <<'EOF'
-
-LABEL visor-ram
-    MENU LABEL Visor Linux USB Live (copy media to RAM)
-    LINUX /%INSTALL_DIR%/boot/%ARCH%/vmlinuz-linux
-    INITRD /%INSTALL_DIR%/boot/%ARCH%/initramfs-linux.img
-    APPEND archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% copytoram=y cow_spacesize=512M
-EOF
+    "$source_dir/editions/usb-boot.sh" "$profile" "$edition_name"
 fi
 
-if [[ "$edition" == cybersecurity || "$edition" == cybersecurity-lab ]]; then
+if (( security )); then
     browser_cache=${VISOR_CYPHRA_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/visor-linux/cyphra}
     "$source_dir/browser/stage.sh" "$root" "$(realpath -m -- "$browser_cache")"
     # Archiso resets overlay permissions before installing packages.
@@ -86,8 +53,25 @@ if [[ "$edition" == cybersecurity || "$edition" == cybersecurity-lab ]]; then
         printf ')\n'
     } >> "$profile/profiledef.sh"
 fi
-"$source_dir/desktop/stage.sh" "$root"
-if [[ "$edition" != usb ]]; then
+if (( usb )); then
+    "$source_dir/live/stage.sh" "$root" "$edition"
+    cat >> "$profile/profiledef.sh" <<'EOF'
+
+file_permissions+=(
+    ["/etc/sudoers.d"]="0:0:750"
+    ["/etc/sudoers.d/10-visor-usb"]="0:0:440"
+    ["/usr/local/bin/visor-live"]="0:0:755"
+    ["/usr/local/lib/visor/live-unlock"]="0:0:755"
+)
+EOF
+else
     "$source_dir/installer/stage.sh" "$profile"
 fi
+"$source_dir/updates/stage.sh" "$root" "$edition"
+if (( lab )); then
+    install -Dm0755 "$source_dir/lab/visor-lab" "$root/usr/local/bin/visor-lab"
+    install -Dm0644 "$source_dir/lab/visor-lab.desktop" "$root/usr/share/applications/visor-lab.desktop"
+    printf '\nfile_permissions+=(["/usr/local/bin/visor-lab"]="0:0:755")\n' >> "$profile/profiledef.sh"
+fi
+"$source_dir/desktop/stage.sh" "$root"
 printf '%s\n' "$profile"

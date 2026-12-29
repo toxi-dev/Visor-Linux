@@ -1,0 +1,6 @@
+# The Arch checkupdates utility uses fakeroot for its private sync database.
+pacman-contrib
+fakeroot
+python
+sudo
+konsole
