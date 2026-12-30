@@ -153,7 +153,8 @@ def clear_clipboard():
 
 PANEL = Path("/usr/local/lib/visor/Live.qml")
 CHOICES = {0: "desktop", 41: "password", 42: "install", 43: "updates", 44: "status",
-           45: "clipboard", 46: "guard", 47: "lab", 48: "guide", 49: "terminal"}
+           45: "clipboard", 46: "guard", 47: "lab", 48: "guide", 49: "terminal",
+           50: "user-password"}
 
 
 def select_action():
@@ -174,6 +175,7 @@ def select_action():
     return dialog("--menu", dashboard(),
                   "desktop", "Explore the desktop",
                   "password", "Change root password" if READY.exists() else "Set root password",
+                  "user-password", "Live user password",
                   "install", "Install software",
                   *extra,
                   "updates", "Visor Updates",
@@ -192,6 +194,8 @@ def menu():
                 subprocess.Popen([KONSOLE, "--hold", "-e", "/usr/local/bin/visor-live", "--password"])
                 return
             setup(True)
+        elif action == "user-password":
+            subprocess.run(["/usr/local/bin/visor-live-password"], stdin=subprocess.DEVNULL)
         elif action in ("install", "updates"):
             if software(action == "install"):
                 return

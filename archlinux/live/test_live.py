@@ -45,7 +45,8 @@ class UsbSessionTests(unittest.TestCase):
             lines = policy.read_text().splitlines()
             self.assertIn("Defaults:liveuser rootpw, timestamp_timeout=0", lines)
             self.assertEqual([line for line in lines if "NOPASSWD" in line], [
-                'liveuser ALL=(root) NOPASSWD: NOSETENV: /usr/local/lib/visor/live-unlock ""'])
+                'liveuser ALL=(root) NOPASSWD: NOSETENV: /usr/local/lib/visor/live-unlock ""',
+                'liveuser ALL=(root) NOPASSWD: NOSETENV: NOLOG_INPUT: /usr/local/bin/visor-live-password --initialize'])
         result = subprocess.run([HERE / "stage.sh", self.directory, "home"], capture_output=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((self.directory / "etc").exists())
@@ -97,6 +98,13 @@ class UsbSessionTests(unittest.TestCase):
             show.return_value.returncode = 1
             self.assertEqual(self.live.select_action(), "desktop")
             fallback.assert_called_once()
+
+    def test_desktop_password_launches_separately_and_reopens_live_panel(self):
+        with patch.object(self.live, "select_action", side_effect=["user-password", "desktop"]), \
+             patch.object(subprocess, "run") as action:
+            self.live.menu()
+            action.assert_called_once_with(["/usr/local/bin/visor-live-password"], stdin=subprocess.DEVNULL)
+            self.assertFalse(self.live.READY.exists())
 
     def test_guard_launches_as_desktop_user(self):
         with patch.object(self.live, "dialog", return_value="guard"), \

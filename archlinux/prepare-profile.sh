@@ -65,6 +65,9 @@ EOF
 else
     "$source_dir/installer/stage.sh" "$profile"
 fi
+install -Dm0755 "$source_dir/live/visor-live-password" "$root/usr/local/bin/visor-live-password"
+install -Dm0644 "$source_dir/live/visor-live-password.desktop" "$root/usr/share/applications/visor-live-password.desktop"
+printf '\nfile_permissions+=(["/usr/local/bin/visor-live-password"]="0:0:755")\n' >> "$profile/profiledef.sh"
 "$source_dir/updates/stage.sh" "$root" "$edition"
 if (( lab )); then
     install -Dm0755 "$source_dir/lab/visor-lab" "$root/usr/local/bin/visor-lab"

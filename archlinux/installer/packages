@@ -2,6 +2,7 @@
 arch-install-scripts
 dosfstools
 efibootmgr
+grub
 kdialog
 python
 rsync

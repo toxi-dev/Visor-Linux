@@ -9,7 +9,7 @@ ApplicationWindow {
     title: "Visor Linux"
     color: "#101823"
     width: Math.min(720, Screen.width - 36)
-    height: Math.min(412, Screen.height - 108)
+    height: Math.min(462, Screen.height - 108)
     minimumWidth: 500
     minimumHeight: 338
 
@@ -141,7 +141,7 @@ ApplicationWindow {
             Layout.bottomMargin: welcome.compact ? 14 : 20
             font.pixelSize: 13
             color: "#c5d2e1"
-            text: welcome.uefi ? "Setup erases the selected disk. Choose a blank disk of at least 16 GiB."
+            text: welcome.uefi ? "Choose an unmounted blank disk or empty Linux partition (16 GiB or larger)."
                                : "To install Visor Linux, restart and choose UEFI mode."
         }
         Rectangle {
@@ -157,7 +157,7 @@ ApplicationWindow {
             Layout.rightMargin: welcome.margin
             Layout.topMargin: welcome.compact ? 14 : 20
             Layout.bottomMargin: welcome.compact ? 16 : 22
-            Layout.preferredHeight: welcome.compact ? 90 : 98
+            Layout.preferredHeight: welcome.compact ? 114 : 148
             columns: 2
             columnSpacing: 12
             rowSpacing: 9
@@ -180,15 +180,28 @@ ApplicationWindow {
                 text: "Visor Updates"
                 icon.name: "system-software-update"
                 result: 44
+                KeyNavigation.down: userPassword
             }
             Choice {
                 id: guard
                 text: "ThreatIntercept Guard"
                 icon.name: "security-high"
                 result: 45
+                KeyNavigation.down: userPassword
                 ToolTip.visible: hovered || visualFocus
                 ToolTip.delay: 450
                 ToolTip.text: "Optional download for local file inspection"
+            }
+            Choice {
+                id: userPassword
+                Layout.columnSpan: 2
+                text: "Set or change live user password"
+                icon.name: "dialog-password"
+                result: 46
+                KeyNavigation.up: updates
+                ToolTip.visible: hovered || visualFocus
+                ToolTip.delay: 450
+                ToolTip.text: "Unlock this desktop until restart"
             }
         }
     }

@@ -13,6 +13,10 @@ import uuid
 
 
 LIVE_ONLY_FILES = (
+    "usr/local/bin/visor-live-password",
+    "usr/share/applications/visor-live-password.desktop",
+    "usr/local/lib/visor/live-kernel.py",
+    "etc/systemd/system/visor-live-pacman-keyring.service.d/10-kernel.conf",
     "etc/mkinitcpio.conf.d/visor-live.conf",
     "etc/polkit-1/rules.d/49-visor-live-network.rules",
     "etc/sudoers.d/10-visor-live",
@@ -67,13 +71,16 @@ def validate_target(target, root_uuid, esp_uuid):
         raise ValueError("The installer staging directory must be private")
     if not re.fullmatch(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", root_uuid):
         raise ValueError("Invalid root filesystem UUID")
-    if not re.fullmatch(r"[0-9a-fA-F]{4}-[0-9a-fA-F]{4}", esp_uuid):
+    if esp_uuid is not None and not re.fullmatch(r"[0-9a-fA-F]{4}-[0-9a-fA-F]{4}", esp_uuid):
         raise ValueError("Invalid EFI partition UUID")
     boot = target_path(target, "boot")
     if boot.is_symlink():
         raise ValueError("The EFI mount point cannot be a symbolic link")
     check_mount(target, "ext4", root_uuid)
-    check_mount(boot, "vfat", esp_uuid)
+    if esp_uuid is not None:
+        check_mount(boot, "vfat", esp_uuid)
+    elif not boot.is_dir() or boot.is_mount() or boot.stat().st_dev != target.stat().st_dev:
+        raise ValueError("Shared EFI installation requires /boot on the Linux root filesystem")
 
 
 def target_path(target, relative):
@@ -119,6 +126,10 @@ def set_login_and_identity(target, username, hostname, password):
     for relative in LIVE_ONLY_FILES:
         target_path(target, relative).unlink(missing_ok=True)
     remove_tree(target, "usr/local/lib/visor/installer")
+    hook = target_path(target, "usr/local/lib/visor/05-visor-boot.hook")
+    dest = target_path(target, "etc/pacman.d/hooks/05-visor-boot.hook")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    hook.replace(dest)
 
     greeter = target_path(target, "etc/plasmalogin.conf")
     if greeter.is_file() and not greeter.is_symlink():
@@ -170,10 +181,17 @@ def initialize_keyring(target):
 
 
 def install_boot(target, root_uuid, esp_uuid):
-    write_file(target, "etc/fstab",
-               f"UUID={root_uuid} / ext4 defaults 0 1\n"
-               f"UUID={esp_uuid} /boot vfat umask=0077 0 2\n")
+    fstab = f"UUID={root_uuid} / ext4 defaults 0 1\n"
+    if esp_uuid:
+        fstab += f"UUID={esp_uuid} /boot vfat umask=0077 0 2\n"
+    write_file(target, "etc/fstab", fstab)
     chroot(target, "mkinitcpio", "-p", "linux")
+    if not esp_uuid:
+        for name in ("vmlinuz-linux", "initramfs-linux.img"):
+            path = target_path(target, "boot/" + name)
+            if not path.is_file() or path.stat().st_size == 0:
+                raise RuntimeError(f"Missing target boot file: {name}")
+        return
     chroot(target, "bootctl", "--variables=no", "--esp-path=/boot", "install")
     for relative in ("EFI/BOOT/BOOTX64.EFI", "EFI/systemd/systemd-bootx64.efi",
                      "vmlinuz-linux", "initramfs-linux.img"):
@@ -193,7 +211,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", required=True, type=Path)
     parser.add_argument("--root-uuid", required=True)
-    parser.add_argument("--esp-uuid", required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--esp-uuid")
+    mode.add_argument("--shared-efi", action="store_true")
     parser.add_argument("--username", required=True)
     parser.add_argument("--hostname", required=True)
     args = parser.parse_args()

@@ -56,6 +56,13 @@ check_profile() (
     done
     [[ $(sort "$profile/packages.x86_64" | uniq -d) == "" ]]
     for name in sudo pacman-contrib fakeroot python; do [[ -v packages[$name] ]]; done
+    [[ -x $root/usr/local/bin/visor-live-password && ${file_permissions[/usr/local/bin/visor-live-password]} == 0:0:755 ]]
+    [[ -s $root/usr/share/applications/visor-live-password.desktop ]]
+    [[ -s $root/etc/systemd/system/visor-live-pacman-keyring.service.d/10-kernel.conf ]]
+    for file in 05-visor-boot.hook boot-check.py live-kernel.py; do
+        [[ -s $root/usr/local/lib/visor/$file ]]
+    done
+    [[ ! -e $root/etc/pacman.d/hooks/05-visor-boot.hook ]]
     [[ -x $root/usr/local/bin/visor-update && ${file_permissions[/usr/local/bin/visor-update]} == 0:0:755 ]]
     [[ -L $root/etc/systemd/system/multi-user.target.wants/visor-live-pacman-keyring.service ]]
     [[ -s $root/etc/pacman.d/mirrorlist ]]
@@ -65,6 +72,7 @@ check_profile() (
         [[ ! -e $root/usr/local/bin/visor-lab ]]
     fi
     if (( installer )); then
+        [[ -v packages[grub] && -v packages[efibootmgr] ]]
         [[ ! -e $root/etc/sudoers.d/10-visor-usb && ! -e $root/usr/local/lib/visor/live-unlock ]]
         [[ ! -e $root/usr/local/bin/visor-live && ! -L $root/etc/systemd/system/udisks2.service ]]
         [[ -x $root/usr/local/bin/visor-installer && -f $root/etc/sudoers.d/10-visor-live ]]

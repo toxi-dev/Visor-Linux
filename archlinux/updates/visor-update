@@ -103,6 +103,7 @@ def update(args):
     print("Visor Updates\n")
     if live:
         print("Live session · Package changes disappear on restart. The ISO stays unchanged.")
+        print("The running kernel stays active. Boot a newer ISO to use a newer live kernel.")
     if CYPHRA.is_file():
         print("The bundled Cyphra browser requires a separate update.")
     if live and "systemd.mask=NetworkManager.service" in CMDLINE.read_text().split():
@@ -120,7 +121,8 @@ def update(args):
         raise UpdateError("Pacman is locked. Wait for any other package operation to finish.")
     if live:
         if subprocess.run(["/usr/bin/systemctl", "is-active", "--quiet", KEYRING]).returncode:
-            raise UpdateError(f"Package signing keys are not ready. Wait and retry or run systemctl status {KEYRING}.")
+            raise UpdateError(f"Live kernel setup or package signing keys are not ready. Wait and retry, "
+                              f"or run systemctl status {KEYRING}.")
         if USB.is_file():
             if not READY.exists():
                 raise UpdateError("Set your temporary root password in Visor Live or run "
@@ -137,7 +139,7 @@ def update(args):
     if live:
         print("Live changes last only until restart.")
     else:
-        print("Review pacman's messages. Restart after a kernel upgrade.")
+        print("Review pacman's messages. Restart after a kernel upgrade only if the boot image built successfully.")
     return 0
 
 

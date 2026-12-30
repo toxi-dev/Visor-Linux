@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Install the immutable Visor live image on an unused UEFI disk."""
+"""Install the immutable Visor live image on a blank UEFI disk or Linux partition."""
 
 import argparse
 import fcntl
@@ -29,6 +29,7 @@ ESP_BYTES = 512 * 1024**2
 ESP_GUID = 'c12a7328-f81f-11d2-ba4b-00a0c93ec93b'
 ROOT_GUID = '0fc63daf-8483-4772-8e79-3d69d8477de4'
 BLKGETDISKSEQ = 0x80081280
+GUID = re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', re.I)
 DEVICE = re.compile(r'/dev/[A-Za-z0-9][A-Za-z0-9._-]*')
 DEVNO = re.compile(r'[0-9]+:[0-9]+')
 USERNAME = re.compile(r'[a-z_][a-z0-9_-]{0,30}')
@@ -129,7 +130,7 @@ def swap_devices():
 
 def disks():
     index = json.loads(command('lsblk', '--json', '--bytes', '--tree', '--output',
-        'PATH,TYPE,MAJ:MIN,SIZE,RO,MOUNTPOINTS,FSTYPE,PTTYPE,MODEL', capture=True))
+        'PATH,TYPE,MAJ:MIN,SIZE,RO,MOUNTPOINTS,FSTYPE,FSVER,PTTYPE,MODEL,PARTUUID,PARTTYPE,PARTFLAGS', capture=True))
     return index['blockdevices']
 
 
@@ -241,6 +242,239 @@ def mounted(path, target, type_name, devno, options='defaults'):
         command('umount', '--', str(target))
 
 
+def idle(node, protected):
+    return (node['maj:min'] not in protected and not node['ro']
+            and not any(node['mountpoints'] or ()) and not node.get('children')
+            and node['pttype'] in (None, '', 'gpt') and DEVICE.fullmatch(node['path'] or '')
+            and node.get('partflags') in (None, '', '0x0')
+            and GUID.fullmatch(node.get('partuuid') or ''))
+
+
+def partition_pairs(disk, protected):
+    """Only direct, unmounted Linux data partitions with one same-disk ESP."""
+    if (disk['type'] != 'disk' or disk['ro'] or disk['maj:min'] in protected
+            or not DEVICE.fullmatch(disk['path'] or '') or disk['pttype'] != 'gpt'
+            or any(disk['mountpoints'] or ()) or disk['fstype']):
+        return
+    parts = disk.get('children') or []
+    if not parts or any(part['type'] != 'part' for part in parts):
+        return
+    efis = [p for p in parts if (p.get('parttype') or '').lower() == ESP_GUID]
+    if (len(efis) != 1 or efis[0]['fstype'] != 'vfat' or efis[0].get('fsver') != 'FAT32'
+            or not idle(efis[0], protected)):
+        return
+    esp = efis[0]
+    for part in parts:
+        if ((part.get('parttype') or '').lower() == ROOT_GUID and part['size'] >= MIN_DISK
+                and not part['fstype'] and idle(part, protected)
+                and part['partuuid'].lower() != esp['partuuid'].lower()):
+            yield part, esp
+
+
+def partition_identity(parent, part):
+    node = sys_block(part['maj:min'])
+    require(node.parent == verify_disk(parent) and block_node(part['path']) == part['maj:min']
+            and int((node / 'size').read_text()) * 512 == part['size']
+            and unused(node / 'holders'), 'The partition changed or is in use.')
+    return int((node / 'partition').read_text())
+
+
+def partition_targets():
+    protected = protected_devices() | swap_devices()
+    for parent in disks():
+        for root, esp in partition_pairs(parent, protected):
+            try:
+                node = sys_block(parent['maj:min'])
+                if 'virtual' in node.parts or not unused(node / 'holders'):
+                    continue
+                parent['diskseq'] = int((node / 'diskseq').read_text())
+                root_index = partition_identity(parent, root)
+                esp_index = partition_identity(parent, esp)
+                if root_index == esp_index:
+                    continue
+                yield dict(path=root['path'], size=root['size'], model=(parent['model'] or '').strip(),
+                           diskseq=parent['diskseq'], kind='partition', parent=parent['path'],
+                           esp=esp['path'], partuuid=root['partuuid'].lower(),
+                           esp_partuuid=esp['partuuid'].lower()), parent, root, esp, root_index, esp_index
+            except (InstallError, OSError, ValueError):
+                continue
+
+
+def check_layout(parent, root, esp):
+    """Compare the on-disk GPT with the kernel. Reject overlaps and stale device nodes."""
+    table = json.loads(command('sfdisk', '--json', '--', parent['path'], capture=True))['partitiontable']
+    sector = table['sectorsize']
+    require(table['label'] == 'gpt' and table['unit'] == 'sectors' and sector in (512, 4096),
+            'Expected a GPT disk with a supported logical sector size.')
+    start = table['firstlba']
+    ids = set()
+    for part in sorted(table['partitions'], key=lambda p: p['start']):
+        end = part['start'] + part['size']
+        require(part['start'] >= start and part['size'] > 0 and end <= table['lastlba'] + 1
+                and end * sector <= parent['size'] and part['uuid'].lower() not in ids,
+                'The partition table is inconsistent. No partition was formatted.')
+        start = end
+        ids.add(part['uuid'].lower())
+    for selected, guid in ((root, ROOT_GUID), (esp, ESP_GUID)):
+        node = sys_block(selected['maj:min'])
+        entry = next((p for p in table['partitions'] if p['node'] == selected['path']), None)
+        require(entry and entry['type'].lower() == guid and not entry.get('attrs')
+                and entry['uuid'].lower() == selected['partuuid'].lower()
+                and entry['size'] * sector == selected['size']
+                and entry['start'] * sector == int((node / 'start').read_text()) * 512,
+                'The selected partition changed. Reopen Setup.')
+
+
+def require_blank_partition(parent, root, esp):
+    check_layout(parent, root, esp)
+    with exclusive_disk(dict(root, diskseq=parent['diskseq'])):
+        result = json.loads(command('wipefs', '--no-act', '--json', '--output', 'TYPE',
+                                    '--', root['path'], capture=True))
+        require(not result['signatures'], 'The selected partition already contains a recognized signature.')
+
+
+def firmware_order():
+    output = command('efibootmgr', capture=True).decode(errors='replace')
+    order = re.search(r'^BootOrder: ([0-9A-Fa-f]{4}(?:,[0-9A-Fa-f]{4})*)$', output, re.M)
+    require(order, 'UEFI boot entries are unavailable. Boot the USB in UEFI mode with writable variables.')
+    return order[1].upper(), output
+
+
+def register_entry(parent, index, directory, root_uuid, order):
+    """Append Visor after existing firmware entries. Never replace another OS's loader."""
+    label = 'Visor Linux ' + root_uuid[:8]
+    require(firmware_order()[0] == order, 'UEFI boot order changed during installation.')
+    command('efibootmgr', '--create-only', '--disk', parent['path'], '--part', str(index),
+            '--label', label, '--loader', f'\\EFI\\{directory}\\grubx64.efi')
+    current, entries = firmware_order()
+    matches = re.findall(r'^Boot([0-9A-Fa-f]{4})\*?\s+' + re.escape(label) + r'(?=\s|$)', entries, re.M)
+    require(current == order and len(matches) == 1 and matches[0].upper() not in order.split(','),
+            f'Could not identify the new UEFI entry. Select EFI/{directory}/grubx64.efi in firmware.')
+    new_order = order + ',' + matches[0].upper()
+    command('efibootmgr', '--bootorder', new_order)
+    require(firmware_order()[0] == new_order, 'Firmware did not retain the Visor boot entry.')
+
+
+def build_loader(work, root_uuid):
+    # The kernel and initramfs stay on ext4. The shared FAT volume is never /boot.
+    cfg = work / 'grub.cfg'
+    cfg.write_text(f'search --no-floppy --fs-uuid --set=root {root_uuid}\n'
+                   f'linux /boot/vmlinuz-linux root=UUID={root_uuid} rw quiet\n'
+                   'initrd /boot/initramfs-linux.img\nboot\n')
+    loader = work / 'grubx64.efi'
+    modules = 'part_gpt ext2 normal linux search search_fs_uuid boot'
+    command('grub-mkstandalone', '-O', 'x86_64-efi', '--locales=', '--fonts=', '--themes=',
+            '--install-modules=' + modules, '--modules=' + modules, '-o', str(loader),
+            'boot/grub/grub.cfg=' + str(cfg))
+    require(loader.is_file() and loader.stat().st_size > 0, 'Unable to build the Visor EFI application.')
+    return loader
+
+
+def install_partition(args, kernel, password):
+    require(GUID.fullmatch(args.partuuid or '') and GUID.fullmatch(args.esp_partuuid or ''),
+            'Select the Linux partition and its EFI partition again.')
+    def matches():
+        for item in partition_targets():
+            display = item[0]
+            if (display['path'] == args.disk and display['diskseq'] == args.diskseq
+                    and display['partuuid'] == args.partuuid and display['esp_partuuid'] == args.esp_partuuid):
+                return item
+        raise InstallError('Target unavailable. Use an unmounted, unformatted Linux partition '
+                           'and one unmounted FAT32 EFI partition on the same GPT disk.')
+
+    selection = matches()
+    _, parent, root, esp, root_index, esp_index = selection
+    # Keep an immutable comparison of the layout, not a mutable lsblk device name.
+    require_blank_partition(parent, root, esp)
+    require(os.access('/sys/firmware/efi/efivars', os.W_OK), 'UEFI variables are read-only.')
+    order, _ = firmware_order()
+    root_uuid = str(uuid.uuid4())
+    directory = 'Visor-' + root_uuid
+    with staging() as work:
+        progress('Checking the blank partition, EFI space and firmware before formatting.')
+        loader = build_loader(work, root_uuid)
+        efi = work / 'efi'
+        efi.mkdir()
+        target = work / 'root'
+        target.mkdir()
+        def mount_esp(options):
+            check_layout(parent, root, esp)
+            verify_partition(parent, esp['path'], esp_index)
+            return mounted(esp['path'], efi, 'vfat', esp['maj:min'],
+                           options + ',umask=0077,nosuid,nodev,noexec')
+        with exclusive_disk(dict(esp, diskseq=parent['diskseq'])):
+            command('fsck.fat', '-n', esp['path'])
+        with mount_esp('ro'):
+            require(shutil.disk_usage(efi).free >= loader.stat().st_size + 2**20,
+                    'There is not enough free space on the EFI partition.')
+            require((not (efi / 'EFI').exists() or (efi / 'EFI').is_dir())
+                    and not (efi / 'EFI' / directory).exists(), 'The EFI directory is unavailable.')
+        # Re-read all identities after the slow preflight, immediately before mkfs.
+        require(matches() == selection, 'The drives changed during setup. Reopen Setup.')
+        require_blank_partition(parent, root, esp)
+        verify_partition(parent, root['path'], root_index)
+        progress(f'Formatting only {root["path"]} as ext4.')
+        command('mkfs.ext4', '-q', '-U', root_uuid, '-L', 'VisorRoot', root['path'])
+        require(filesystem_uuid(root['path'], GUID.pattern) == root_uuid, 'Wrong new filesystem UUID.')
+        command('udevadm', 'settle', '--timeout=15')
+        with mounted(root['path'], target, 'ext4', verify_partition(parent, root['path'], root_index)):
+            copy_system(target)
+            provision(target, kernel, args.username, args.hostname, password, root_uuid, None)
+        progress('Adding a separate Visor loader without replacing existing EFI files.')
+        with mount_esp('rw'):
+            base = efi / 'EFI'
+            base.mkdir(exist_ok=True)
+            folder = base / directory
+            folder.mkdir()
+            with (folder / 'grubx64.efi').open('xb') as dest, loader.open('rb') as src:
+                shutil.copyfileobj(src, dest)
+                dest.flush()
+                os.fsync(dest.fileno())
+        try:
+            register_entry(parent, esp_index, directory, root_uuid, order)
+        except (InstallError, OSError, subprocess.CalledProcessError) as error:
+            raise InstallError(
+                f'Visor is installed, but firmware registration failed. Do not format again. '
+                f'Use the UEFI boot-from-file menu to open EFI/{directory}/grubx64.efi '
+                f'on {esp["path"]}.') from error
+    progress('Installation complete. Select Visor Linux in the UEFI boot menu.')
+
+
+@contextmanager
+def staging():
+    workspace = Path(tempfile.mkdtemp(prefix='visor-install-', dir='/run'))
+    try:
+        yield workspace
+    finally:
+        # Never recursively remove a directory that could still contain a mounted filesystem.
+        for filename in ('grub.cfg', 'grubx64.efi'):
+            (workspace / filename).unlink(missing_ok=True)
+        for directory in (workspace / 'root', workspace / 'efi', workspace):
+            if directory.exists():
+                try:
+                    directory.rmdir()
+                except OSError:
+                    print('Could not remove a temporary mount directory.', file=sys.stderr)
+
+
+def copy_system(target):
+    progress('Copying the original Visor Linux system to disk.')
+    command('rsync', '-aHAXx', '--numeric-ids', '--info=stats1',
+            *('--exclude=/' + name + '/*' for name in ('dev', 'proc', 'sys', 'run', 'tmp', 'boot')),
+            '--', str(LIVE_ROOT) + '/', str(target) + '/')
+    boot = target / 'boot'
+    boot.mkdir(exist_ok=True)
+    require(boot.resolve(strict=True) == boot, 'Invalid boot directory in live image.')
+
+
+def provision(target, kernel, username, hostname, password, root_uuid, esp_uuid):
+    shutil.copyfile(kernel, target / 'boot/vmlinuz-linux')
+    progress('Configuring the new account and UEFI boot.')
+    mode = ['--esp-uuid', esp_uuid] if esp_uuid else ['--shared-efi']
+    command('python3', '-I', str(FINALIZE), '--target', str(target), '--root-uuid', root_uuid,
+            *mode, '--username', username, '--hostname', hostname, data=password)
+
+
 def install_into(disk, kernel, username, hostname, password):
     progress('Creating the GUID partition table and filesystems.')
     esp, root = make_partitions(disk)
@@ -251,31 +485,14 @@ def install_into(disk, kernel, username, hostname, password):
 
     esp_uuid = filesystem_uuid(esp, r'[0-9a-f]{4}-[0-9a-f]{4}')
     root_uuid = filesystem_uuid(root, r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
-    workspace = Path(tempfile.mkdtemp(prefix='visor-install-', dir='/run'))
-    target = workspace / 'root'
-    target.mkdir()
-    try:
+    with staging() as workspace:
+        target = workspace / 'root'
+        target.mkdir()
         with mounted(root, target, 'ext4', verify_partition(disk, root, 2)):
-            progress('Copying the original Visor Linux system to disk.')
-            command('rsync', '-aHAXx', '--numeric-ids', '--info=stats1',
-                    *('--exclude=/' + name + '/*' for name in ('dev', 'proc', 'sys', 'run', 'tmp', 'boot')),
-                    '--', str(LIVE_ROOT) + '/', str(target) + '/')
-            boot = target / 'boot'
-            boot.mkdir(exist_ok=True)
-            require(boot.resolve(strict=True) == boot, 'Invalid boot directory in live image.')
-            with mounted(esp, boot, 'vfat', verify_partition(disk, esp, 1), 'umask=0077,nosuid,nodev,noexec'):
-                shutil.copyfile(kernel, boot / 'vmlinuz-linux')
-                progress('Configuring the new account and UEFI boot.')
-                command('python3', '-I', str(FINALIZE), '--target', str(target),
-                        '--root-uuid', root_uuid, '--esp-uuid', esp_uuid,
-                        '--username', username, '--hostname', hostname, data=password)
-    finally:
-        # Never recursively remove a directory that could still contain a mounted filesystem.
-        try:
-            target.rmdir()
-            workspace.rmdir()
-        except OSError:
-            print('The installer could not remove its temporary mount directory.', file=sys.stderr)
+            copy_system(target)
+            with mounted(esp, target / 'boot', 'vfat', verify_partition(disk, esp, 1),
+                         'umask=0077,nosuid,nodev,noexec'):
+                provision(target, kernel, username, hostname, password, root_uuid, esp_uuid)
     progress('Installation complete. Restart and remove the live media.')
 
 
@@ -318,6 +535,8 @@ def main():
     mode.add_argument('--list-disks', action='store_true')
     mode.add_argument('--disk')
     parser.add_argument('--diskseq', type=int)
+    parser.add_argument('--partuuid')
+    parser.add_argument('--esp-partuuid')
     parser.add_argument('--username')
     parser.add_argument('--hostname')
     parser.add_argument('--confirm')
@@ -328,27 +547,33 @@ def main():
     if args.list_disks:
         print(json.dumps([{'path': item['path'], 'size': item['size'], 'diskseq': item['diskseq'],
                            'model': (item['model'] or '').strip()}
-                          for item in eligible_disks()]))
+                          for item in eligible_disks()] + [t[0] for t in partition_targets()]))
         return
 
-    require(DEVICE.fullmatch(args.disk) and args.confirm == f'ERASE {args.disk}',
-            'Type ERASE followed by the exact target device path to authorize installation.')
+    partition = args.partuuid is not None or args.esp_partuuid is not None
+    verb = 'FORMAT' if partition else 'ERASE'
+    require(DEVICE.fullmatch(args.disk) and args.confirm == f'{verb} {args.disk}',
+            f'Type {verb} followed by the exact target device path to authorize installation.')
     require(args.diskseq and args.diskseq > 0, 'Choose a disk from the current drive list.')
     require(args.username and args.hostname, 'A username and hostname are required.')
     require(Path('/sys/firmware/efi/fw_platform_size').is_file()
             and Path('/sys/firmware/efi/fw_platform_size').read_text().strip() == '64',
             'Boot the live image in 64-bit UEFI mode to install.')
     require(FINALIZE.is_file(), 'The target setup program is missing from this live image.')
-    missing = [name for name in INSTALL_COMMANDS if not os.access(Path('/usr/bin') / name, os.X_OK)]
+    commands = INSTALL_COMMANDS + (('grub-mkstandalone', 'efibootmgr', 'fsck.fat') if partition else ())
+    missing = [name for name in commands if not os.access(Path('/usr/bin') / name, os.X_OK)]
     require(not missing, f'Installer commands are missing from the image: {", ".join(missing)}.')
     password = account_details(args)
     with os.fdopen(os.open('/run/visor-installer.lock', os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600), 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         command('udevadm', 'settle', '--timeout=15')
-        disk = selected_disk(args.disk, args.diskseq)
         progress('Checking the selected disk and excluding live media.')
         os.unshare(os.CLONE_NEWNS)
         command('mount', '--make-rprivate', '/')
+        if partition:
+            install_partition(args, kernel, password)
+            return
+        disk = selected_disk(args.disk, args.diskseq)
         verify_unpartitioned_disk(disk)
         install_into(disk, kernel, args.username, args.hostname, password)
 

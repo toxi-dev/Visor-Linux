@@ -46,7 +46,10 @@ fi
 # Check the actual modes in SquashFS. Archiso may change overlay permissions.
 installer=(usr/local/bin/visor-installer usr/local/lib/visor/installer/{install,finalize}.py)
 browser_exec=(usr/bin/cyphra opt/Cyphra/{cyphra,runtime/librewolf,runtime/librewolf-bin})
-extras=(usr/local/bin/visor-guard usr/share/applications/visor-guard.desktop
+extras=(usr/local/bin/visor-live-password usr/share/applications/visor-live-password.desktop
+    etc/systemd/system/visor-live-pacman-keyring.service.d/10-kernel.conf
+    usr/local/lib/visor/{05-visor-boot.hook,boot-check.py,live-kernel.py}
+    usr/local/bin/visor-guard usr/share/applications/visor-guard.desktop
     usr/share/applications/{org.cyphra.home,org.cyphra.browser,cyphra-public-work}.desktop
     usr/local/lib/visor/installer/Welcome.qml usr/local/lib/visor/Live.qml usr/local/bin/visor-update usr/local/bin/visor-lab usr/local/bin/visor-live
     usr/local/lib/visor/live-unlock etc/sudoers.d/10-visor-usb etc/xdg/autostart/visor-live.desktop
@@ -89,13 +92,19 @@ if (( usb )); then
         die 'Unexpected installer or unrestricted live sudo'
     fi
 else
-    if grep -Eq '10-visor-usb|live-unlock|bin/visor-live' "$scratch/modes"; then
+    if grep -Eq '10-visor-usb|live-unlock|bin/visor-live$' "$scratch/modes"; then
         die 'USB tools in installable edition'
     fi
     for path in "${installer[@]}"; do check_mode "$path" -rwxr-xr-x; done
     check_mode etc/xdg/autostart/visor-welcome.desktop -rw-r--r--
     check_mode etc/sudoers.d/10-visor-live -r--r-----
 fi
+check_mode usr/local/bin/visor-live-password -rwxr-xr-x
+check_mode usr/share/applications/visor-live-password.desktop -rw-r--r--
+check_mode etc/systemd/system/visor-live-pacman-keyring.service.d/10-kernel.conf -rw-r--r--
+for file in 05-visor-boot.hook boot-check.py live-kernel.py; do
+    check_mode usr/local/lib/visor/"$file" -rw-r--r--
+done
 check_mode usr/local/bin/visor-guard -rwxr-xr-x
 check_mode usr/share/applications/visor-guard.desktop -rw-r--r--
 if (( ! usb )); then check_mode usr/local/lib/visor/installer/Welcome.qml -rw-r--r--; fi

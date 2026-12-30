@@ -55,7 +55,7 @@ ApplicationWindow {
             rows: [
                 usb
                     ? ["Open Visor Live", "Select Visor Live on the panel to check free space, set a temporary root password or install software. Your settings and password reset on reboot."]
-                    : ["Try it or install it", "In the live desktop, open Install Visor Linux to set up a blank disk in UEFI mode. The installer erases the selected drive. Back up your files first."],
+                    : ["Try it or install it", "Boot in UEFI mode. Setup can use a blank disk or an empty Linux partition with an existing EFI partition. Leave them unmounted. Check the target carefully and back up your files and recovery keys first."],
                 ["Get connected", "Choose the network icon beside the clock to join Wi-Fi. Open System Settings to change the display, sound or trackpad."],
                 ["Quick access", "Right-click Visor Guide on the panel for updates, optional ThreatIntercept Guard and System Settings. Press Meta (the Windows key) to find any app."],
                 ["Adjust the display", "If a window is cut off, hold Meta and drag it with the left mouse button. In System Settings, open Display & Monitor to adjust resolution or scale."],
@@ -73,6 +73,7 @@ ApplicationWindow {
                 usesPublic
                     ? ["Cyphra Public", "Right-click the browser on the panel to choose Personal or Work. Visor Updates does not update the bundled browser. Use a current browser for sensitive activity."]
                     : ["Cyphra Home", "Web links open in Cyphra Home. Right-click the panel icon for a private window. The bundled engine needs a separate update. Use a current browser for sensitive activity."],
+                ["Live user password", "Open Live User Password in Applications to set or change the liveuser password until restart. USB Live and USB Lab use a separate temporary root password for sudo. Installed systems use the administrator account you create in Setup."],
                 ["Refresh live media", "Live changes disappear when you restart. To update the USB itself, download a newer Visor ISO and verify its SHA-256 checksum before writing the drive."]
             ]
         },

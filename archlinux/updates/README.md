@@ -34,6 +34,46 @@ the installed system.
   the updater. For a failed online check, check your clock, connection,
   mirror list and free space in `/tmp`.
 
+## Kernel and firmware updates
+
+A live USB boots the kernel and initramfs from the ISO. Archiso leaves
+`/boot` empty in its compressed root. The live keyring service now links
+`/boot/vmlinuz-linux` to the original kernel and uses
+[pacman hook overrides](https://man.archlinux.org/man/alpm-hooks.5.en)
+in the temporary overlay. They skip regenerating boot files that would be
+discarded at shutdown. When a kernel upgrade removes the running kernel's
+module tree, a post-transaction hook makes the original modules available
+from the read-only live image. These steps apply to both Visor Updates and
+direct pacman transactions. Start a new ISO to run a newer live kernel.
+
+On an older live image that reports `invalid -k` for `/boot/vmlinuz-linux`,
+the simplest fix is to boot the updated image. Save your work first.
+To keep the current session, use a trusted checkout of this repository
+in the live desktop. Run these commands **only in that live session**.
+
+```bash
+sudo install -Dm644 archlinux/updates/live-kernel.py /usr/local/lib/visor/live-kernel.py
+sudo python3 -I /usr/local/lib/visor/live-kernel.py prepare
+sudo python3 -I /usr/local/lib/visor/live-kernel.py restore
+visor-update
+```
+
+The helper checks the original Visor kernel on the read-only live mount.
+It refuses to replace an existing kernel file or boot mount. Stop if it
+reports an error. The installer copies the original clean system, so live
+session changes never transfer to a disk install.
+
+On a **disk installation**, normal kernel and initramfs updates are
+essential. Setup activates a pre-transaction check that compares the
+filesystem serving `/boot` with `/etc/fstab`. A whole-disk setup has
+a separate EFI mount at `/boot`. A partition installation keeps `/boot`
+on the Linux root. If the check stops an update, compare
+`findmnt -T /boot -o TARGET,UUID,FSTYPE,OPTIONS` with `/etc/fstab`
+and resolve any missing or mismatched mount. With the correct filesystem
+mounted and writable, `sudo pacman -Syu linux` reinstalls the kernel and
+triggers normal boot image generation. Check the output for errors before
+restarting. Never apply the live hook overrides to an installed system.
+
 ## Coverage and behavior
 
 There is no updater timer or background installer. When you open the tool,

@@ -1,4 +1,5 @@
-# The only unauthenticated action starts first-time setup on the local console.
+# Root setup uses the local console. Desktop setup can only initialize liveuser once.
 Defaults:liveuser rootpw, timestamp_timeout=0
 liveuser ALL=(root) PASSWD: NOSETENV: ALL
 liveuser ALL=(root) NOPASSWD: NOSETENV: /usr/local/lib/visor/live-unlock ""
+liveuser ALL=(root) NOPASSWD: NOSETENV: NOLOG_INPUT: /usr/local/bin/visor-live-password --initialize

@@ -42,13 +42,14 @@ class WelcomeTests(unittest.TestCase):
         self.spawn.assert_not_called()
 
     def test_user_launchers(self):
-        for result, command in ((42, "guide"), (43, "terminal"), (44, "updates"), (45, "guard")):
+        for result, command in ((42, "guide"), (43, "terminal"), (44, "updates"), (45, "guard"),
+                                (46, "user-password")):
             with self.subTest(command=command), patch.dict(os.environ, XDG_SESSION_ID=command):
                 self.run.return_value.returncode = result
                 self.assertEqual(self.app.welcome(), 0)
                 self.assertEqual(self.spawn.call_args.args[0], self.app.WELCOME_COMMANDS[command])
                 self.assertNotIn("/usr/bin/sudo", self.spawn.call_args.args[0])
-        self.assertEqual(self.spawn.call_count, 4)
+        self.assertEqual(self.spawn.call_count, 5)
         self.setup.assert_not_called()
 
     def test_missing_or_unloadable_qml_offers_menu(self):

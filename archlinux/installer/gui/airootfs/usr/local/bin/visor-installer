@@ -18,6 +18,8 @@ INSTALL_TITLE = "Install Visor Linux"
 USERNAME = re.compile(r"[a-z_][a-z0-9_-]{0,30}")
 HOSTNAME = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 DEVICE = re.compile(r"/dev/[a-zA-Z0-9][a-zA-Z0-9._-]*")
+PARTUUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+PARTITION_FIELDS = ("parent", "esp", "partuuid", "esp_partuuid")
 
 
 class Cancelled(Exception):
@@ -35,7 +37,7 @@ def dialog(*args, title=INSTALL_TITLE, timeout=None):
         check=False,
     )
     if result.returncode in (1, 2):
-        if args[0] in {"--inputbox", "--menu", "--newpassword"}:
+        if args[0] in {"--inputbox", "--menu", "--newpassword", "--yesno"}:
             raise Cancelled
         if args[0] != "--progressbar":
             return ""
@@ -50,6 +52,31 @@ def input_value(prompt, valid, error, default=""):
         if valid(value):
             return value
         dialog("--sorry", error)
+
+
+def valid_target(disk):
+    if not (
+        isinstance(disk, dict)
+        and isinstance(disk.get("path"), str)
+        and DEVICE.fullmatch(disk["path"])
+        and type(disk.get("size")) is int
+        and disk["size"] >= 16 * 2**30
+        and type(disk.get("diskseq")) is int
+        and disk["diskseq"] > 0
+        and isinstance(disk.get("model"), str)
+    ):
+        return False
+    if disk.get("kind", "disk") == "disk":
+        # A partial partition record must never fall back to whole-disk setup.
+        return not any(key in disk for key in PARTITION_FIELDS)
+    return (
+        disk["kind"] == "partition"
+        and all(isinstance(disk.get(key), str) for key in PARTITION_FIELDS)
+        and all(DEVICE.fullmatch(disk[key]) for key in ("parent", "esp"))
+        and len({disk["path"], disk["parent"], disk["esp"]}) == 3
+        and all(PARTUUID.fullmatch(disk[key]) for key in ("partuuid", "esp_partuuid"))
+        and disk["partuuid"] != disk["esp_partuuid"]
+    )
 
 
 def list_disks():
@@ -67,17 +94,7 @@ def list_disks():
         disks = json.loads(result.stdout)
     except ValueError:
         raise RuntimeError("The installer returned an unreadable drive list.") from None
-    if not isinstance(disks, list) or not all(
-        isinstance(disk, dict)
-        and isinstance(disk.get("path"), str)
-        and DEVICE.fullmatch(disk["path"])
-        and type(disk.get("size")) is int
-        and disk["size"] > 0
-        and type(disk.get("diskseq")) is int
-        and disk["diskseq"] > 0
-        and isinstance(disk.get("model"), str)
-        for disk in disks
-    ):
+    if not isinstance(disks, list) or not all(valid_target(disk) for disk in disks):
         raise RuntimeError("The installer returned an invalid drive list.")
     if len({disk["path"] for disk in disks}) != len(disks):
         raise RuntimeError("The installer returned duplicate drives.")
@@ -85,8 +102,59 @@ def list_disks():
 
 
 def describe_disk(disk):
-    model = " ".join(disk["model"].split())[:80] or "Unknown model"
-    return f'{disk["path"]}   ·   {model}   ·   {disk["size"] / 2**30:.1f} GiB'
+    label = "Partition" if disk.get("kind") == "partition" else "Whole disk"
+    model = "".join(c for c in disk["model"] if c.isprintable()).strip()[:48] or "Unknown model"
+    return f'{label} · {disk["path"]} · {disk["size"] / 2**30:.1f} GiB · {model}'
+
+
+def choose_target():
+    while True:
+        disks = list_disks()
+        if not disks:
+            dialog(
+                "--yesno",
+                "No target found. Leave targets unmounted.\n\n"
+                "Use a blank disk or create an unformatted Linux partition in free GPT space. "
+                "Either needs at least 16 GiB. Partition installs also need an existing "
+                "FAT32 EFI partition on that disk.\n\n"
+                "Setup skips live media, data and OS partitions.",
+                "--yes-label", "Refresh", "--no-label", "Cancel",
+            )
+            continue
+        choices = [item for disk in disks for item in (disk["path"], describe_disk(disk))]
+        selected = dialog(
+            "--menu",
+            "Choose an empty Linux partition or a blank disk with at least 16 GiB.\n"
+            "Leave it unmounted. You will review changes before installation.",
+            *choices, "refresh", "Refresh targets",
+        )
+        if selected == "refresh":
+            continue
+        for disk in disks:
+            if disk["path"] == selected:
+                return disk
+        raise RuntimeError("The selected target is no longer available.")
+
+
+def confirmation_prompt(disk):
+    description = escape(describe_disk(disk))
+    if disk.get("kind") == "partition":
+        confirmation = f'FORMAT {disk["path"]}'
+        prompt = (
+            f"<b>Format only this partition?</b><p>{description}</p>"
+            f'<p>Setup will erase this partition on {disk["parent"]}.<br>'
+            'The partition table and other partitions stay in place.</p>'
+            f'<p>Setup adds Visor boot files to {disk["esp"]} without formatting it.<br>'
+            'It also adds a UEFI boot entry.</p>'
+            '<p>If you use BitLocker, back up your recovery key before continuing.</p>'
+        )
+    else:
+        confirmation = f'ERASE {disk["path"]}'
+        prompt = (
+            f"<b>Erase the entire disk?</b><p>{description}</p>"
+            "<p>Setup will replace the partition table and all data on this disk.</p>"
+        )
+    return confirmation, f"<qt>{prompt}<p>Type <b>{confirmation}</b> to install.</p></qt>"
 
 
 def update_progress(reference, *args):
@@ -105,9 +173,12 @@ def update_progress(reference, *args):
 
 
 def write_installation(disk, username, hostname, confirmation, password):
+    partition_args = ()
+    if disk.get("kind") == "partition":
+        partition_args = ("--partuuid", disk["partuuid"], "--esp-partuuid", disk["esp_partuuid"])
     reference = dialog(
         "--progressbar",
-        "Checking the selected drive. Keep this computer powered on.",
+        "Checking the selected target. Keep this computer powered on.",
         "0",
         timeout=15,
     ).split()
@@ -122,7 +193,7 @@ def write_installation(disk, username, hostname, confirmation, password):
         update_progress(reference, "showCancelButton", "false")
         with subprocess.Popen(
             (*BACKEND, "--disk", disk["path"], "--diskseq", str(disk["diskseq"]),
-             "--username", username, "--hostname", hostname, "--confirm", confirmation),
+             *partition_args, "--username", username, "--hostname", hostname, "--confirm", confirmation),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -152,7 +223,10 @@ def write_installation(disk, username, hostname, confirmation, password):
             "\n".join(recent) or f"The disk installer exited with status {result}.",
         )
         return 1
-    dialog("--msgbox", "Visor Linux is installed. Restart the computer and remove the live USB.")
+    message = "Visor Linux is installed. Restart the computer and remove the live USB."
+    if disk.get("kind") == "partition":
+        message += "\nChoose Visor Linux in the UEFI boot menu."
+    dialog("--msgbox", message)
     return 0
 
 
@@ -160,19 +234,7 @@ def install():
     if not Path("/sys/firmware/efi").is_dir():
         dialog("--sorry", "The installer needs UEFI. Restart and select the UEFI entry for this live USB.")
         return 1
-    disks = list_disks()
-    if not disks:
-        dialog("--sorry", "No eligible drives were found. Connect a blank, unmounted drive of at least 16 GiB.")
-        return 1
-    choices = [item for disk in disks for item in (disk["path"], describe_disk(disk))]
-    selected = dialog(
-        "--menu",
-        "Choose the drive for Visor Linux. Setup will create a new GPT partition table.",
-        *choices,
-    )
-    disk = next((disk for disk in disks if disk["path"] == selected), None)
-    if disk is None:
-        raise RuntimeError("The selected drive is no longer available.")
+    disk = choose_target()
     username = input_value(
         "Choose a name for your administrator account.",
         lambda value: USERNAME.fullmatch(value) and value not in {"root", "liveuser"},
@@ -189,19 +251,13 @@ def install():
         if 8 <= len(password.encode("utf-8")) <= 128 and not any(char in password for char in ":\n\r\0"):
             break
         dialog("--sorry", "Use a password of 8–128 UTF-8 bytes without colons or line breaks.")
-    confirmation = f"ERASE {selected}"
-    entered = dialog(
-        "--inputbox",
-        f"<qt><b>Erase the selected drive?</b><p>{escape(describe_disk(disk))}</p>"
-        f"<p>Setup will replace the partition table and all data on this drive. "
-        f"Type <b>{escape(confirmation)}</b> to install.</p></qt>",
-        "",
-    )
+    confirmation, prompt = confirmation_prompt(disk)
+    entered = dialog("--inputbox", prompt, "")
     if entered != confirmation:
-        dialog("--sorry", "The erase confirmation did not match. Installation was cancelled.")
+        dialog("--sorry", "The confirmation did not match. Installation was cancelled.")
         return 1
     if disk not in list_disks():
-        dialog("--sorry", "The selected drive changed while Setup was open. Reopen the installer to choose it again.")
+        dialog("--sorry", "The selected target changed while Setup was open. Review the drives again.")
         return 1
     return write_installation(disk, username, hostname, confirmation, password)
 
@@ -211,12 +267,14 @@ WELCOME_COMMANDS = {
     "terminal": ("/usr/bin/konsole",),
     "updates": ("/usr/bin/konsole", "-e", "/usr/local/bin/visor-update", "--desktop"),
     "guard": ("/usr/local/bin/visor-guard",),
+    "user-password": ("/usr/local/bin/visor-live-password",),
 }
 
 
 def welcome_choice():
     mode = "uefi" if Path("/sys/firmware/efi").is_dir() else "bios"
-    choices = {0: "try", 41: "install", 42: "guide", 43: "terminal", 44: "updates", 45: "guard"}
+    choices = {0: "try", 41: "install", 42: "guide", 43: "terminal", 44: "updates", 45: "guard",
+               46: "user-password"}
     try:
         result = subprocess.run(
             ("/usr/bin/qml6", "/usr/local/lib/visor/installer/Welcome.qml", "--", mode),
@@ -232,6 +290,7 @@ def welcome_choice():
         "try", "Try Visor Linux", "install", "Install Visor Linux",
         "guide", "Visor Guide", "terminal", "Terminal",
         "updates", "Visor Updates", "guard", "ThreatIntercept Guard (optional)",
+        "user-password", "Live user password",
         "--default", "try", title="Welcome to Visor Linux",
     )
 

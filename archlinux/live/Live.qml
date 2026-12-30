@@ -37,7 +37,9 @@ ApplicationWindow {
         [44, "Session and privacy details", "preferences-system"],
         [45, "Clear clipboard history", "edit-clear"],
         [46, "ThreatIntercept Guard", "security-high"],
-        lab ? [47, "Visor Lab Tools", "utilities-system-monitor"] : [48, "Visor Guide", "help-browser"]
+        lab ? [47, "Visor Lab Tools", "utilities-system-monitor"] : [48, "Visor Guide", "help-browser"],
+        [50, "Live user password", "dialog-password"],
+        [49, "Open terminal", "utilities-terminal"]
     ]
 
     ColumnLayout {
@@ -149,24 +151,12 @@ ApplicationWindow {
                 }
             }
         }
-        RowLayout {
+        Label {
+            text: "Use the root password for sudo. Guard is an optional download."
+            font.pixelSize: 12
+            color: "#a9bed1"
             Layout.fillWidth: true
-            Label {
-                text: "Guard is an optional download."
-                font.pixelSize: 12
-                color: "#a9bed1"
-                Layout.fillWidth: true
-            }
-            Button {
-                text: "Open terminal"
-                flat: true
-                icon.name: "utilities-terminal"
-                icon.color: live.accent
-                palette.buttonText: live.accent
-                Layout.preferredHeight: 30
-                Keys.onReturnPressed: click()
-                onClicked: Qt.exit(49)
-            }
+            wrapMode: Text.Wrap
         }
     }
 }

@@ -4,6 +4,19 @@ USB Live and USB Lab boot directly into a temporary Plasma desktop. Visor
 Live opens at sign-in. Reopen it from the USB icon on the panel or run
 `visor-live`. USB Lab also links to the Visor Lab tools.
 
+## Choose a desktop password
+
+Open **Live user password** in the USB panel or the welcome screen on
+installable media. You can also search for **Live User Password** in
+Applications or run `visor-live-password` from Konsole. Choose and confirm
+a temporary password for `liveuser`. Reopen the same action to change it
+with your current password. This works offline and expires at restart.
+
+The desktop password unlocks Plasma. Automatic sign-in stays enabled.
+USB Live and USB Lab use a separate root password for administrator
+commands. On installable media, Setup creates a separate administrator
+account and password on the target disk.
+
 ## Enable administrator access
 
 1. Choose **Set root password** in Visor Live and confirm the switch to a
@@ -22,11 +35,13 @@ to tty9 using `openvt`. The console must be free. If the screen does not
 switch back, press Ctrl+Alt+F1 or Ctrl+Alt+F2 to return to the desktop.
 A remote shell alone cannot complete setup.
 
-Only the argument-free setup helper may run through `sudo` without a
-password. It checks the original read-only USB image, refuses existing
-passwords and runs `passwd root` on a separate console. It cannot accept
-passwords through a command argument or the caller's input stream.
-Other commands prompt for the root password every time. The desktop
+Two narrow first-use actions run through `sudo` without a password.
+The root setup helper checks the original read-only USB image, refuses
+existing passwords and runs `passwd root` on a separate console. It cannot
+accept passwords through an argument or the caller's input stream.
+The desktop helper can only initialize the locked `liveuser` account.
+Later desktop changes use the unprivileged `passwd` command.
+Other sudo commands prompt for the root password every time. The desktop
 still signs in automatically, so keep physical control of the machine.
 
 ## Add software for one session
