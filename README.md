@@ -2,10 +2,10 @@
   <img src="archlinux/desktop/assets/visor.svg" width="72" alt="">
   <h1>Visor Linux</h1>
   <p>An Arch-based desktop with KDE Plasma, built in five editions.</p>
-  <p><a href="https://github.com/toxi-dev/Visor-Linux/releases/tag/v2026.12.29.2-preview">Download Preview 2</a> · <a href="#try-it-in-a-vm">Try in a VM</a> · <a href="#build-from-source">Build from source</a> · <a href="docs/2026.12.29.2/README.md">Test results</a></p>
+  <p><a href="https://github.com/toxi-dev/Visor-Linux/releases/tag/v2026.12.30-preview">Download the December 30 preview</a> · <a href="#try-it-in-a-vm">Try in a VM</a> · <a href="#build-from-source">Build from source</a> · <a href="docs/2026.12.30/README.md">Test results</a></p>
 </div>
 
-![Visor Linux Home live session with Setup, the desktop and utilities](docs/2026.12.29.2/welcome.png)
+![Visor Linux Home live session with Setup, the desktop and utilities](docs/2026.12.30/welcome.png)
 
 ## Choose an edition
 
@@ -15,13 +15,13 @@ on removable media. The smaller **Cybersecurity** edition includes just the
 base audit tools. All editions share Plasma on Wayland, PipeWire audio,
 NetworkManager, an nftables firewall and open Mesa graphics drivers.
 
-| Preview 2 · x86_64 | Size | What you get |
+| December 30 · x86_64 | Size | What you get |
 | --- | ---: | --- |
-| [Home ISO](https://github.com/toxi-dev/Visor-Linux/releases/download/v2026.12.29.2-preview/visor-home-2026.12.29.1958-x86_64.iso) | 1.73 GiB | Cyphra Home, Dolphin, Kate, Ark, an image viewer and Konsole. |
-| [USB Live ISO](https://github.com/toxi-dev/Visor-Linux/releases/download/v2026.12.29.2-preview/visor-usb-2026.12.29.2005-x86_64.iso) | 1.73 GiB | Portable Cyphra Home desktop with Kate, Ark, an image viewer, rsync and btop. |
-| [USB Lab ISO](https://github.com/toxi-dev/Visor-Linux/releases/download/v2026.12.29.2-preview/visor-usb-lab-2026.12.30.0907-x86_64.iso) | 1.90 GiB | Cyphra Public, temporary storage and the full set of Lab tools. |
-| [Cybersecurity ISO](https://github.com/toxi-dev/Visor-Linux/releases/download/v2026.12.29.2-preview/visor-cybersecurity-2026.12.29.2005-x86_64.iso) | 1.72 GiB | Cyphra Public, Lynis, Sleuth Kit and YARA for local audits and file triage. |
-| [Cybersecurity Lab ISO](https://github.com/toxi-dev/Visor-Linux/releases/download/v2026.12.29.2-preview/visor-cybersecurity-lab-2026.12.29.2005-x86_64.iso) | 1.88 GiB | Cybersecurity plus the Lab launcher, Wireshark, Volatility 3, TestDisk, ClamAV, GNU ddrescue and system monitors. |
+| [Home ISO](https://github.com/toxi-dev/Visor-Linux/releases/download/v2026.12.30-preview/visor-home-2026.12.30.1933-x86_64.iso) | 1.74 GiB | Cyphra Home, Dolphin, Kate, Ark, an image viewer and Konsole. |
+| [USB Live ISO](https://github.com/toxi-dev/Visor-Linux/releases/download/v2026.12.30-preview/visor-usb-2026.12.30.1933-x86_64.iso) | 1.73 GiB | Portable Cyphra Home desktop with Kate, Ark, an image viewer, rsync and btop. |
+| [USB Lab ISO](https://github.com/toxi-dev/Visor-Linux/releases/download/v2026.12.30-preview/visor-usb-lab-2026.12.30.1933-x86_64.iso) | 1.90 GiB | Cyphra Public, temporary storage and the full set of Lab tools. |
+| [Cybersecurity ISO](https://github.com/toxi-dev/Visor-Linux/releases/download/v2026.12.30-preview/visor-cybersecurity-2026.12.30.1933-x86_64.iso) | 1.74 GiB | Cyphra Public, Lynis, Sleuth Kit and YARA for local audits and file triage. |
+| [Cybersecurity Lab ISO](https://github.com/toxi-dev/Visor-Linux/releases/download/v2026.12.30-preview/visor-cybersecurity-lab-2026.12.30.1933-x86_64.iso) | 1.90 GiB | Cybersecurity plus the Lab launcher, Wireshark, Volatility 3, TestDisk, ClamAV, GNU ddrescue and system monitors. |
 
 > [!WARNING]
 > These are development images. The installer uses an unencrypted disk and
@@ -31,21 +31,25 @@ NetworkManager, an nftables firewall and open Mesa graphics drivers.
 > Use an up-to-date browser for sensitive activity. Pacman does not update
 > the [bundled Cyphra installation](archlinux/browser/README.md).
 
-### What changed in Preview 2
+### What changed on December 30
 
-- **Cyphra is the default on every image.** The panel and web links open
-  [Cyphra Home](docs/2026.12.29.2/cyphra-home.png) or
-  [Cyphra Public](docs/2026.12.29.2/cyphra-public.png).
-  Firefox is no longer bundled. [Already installed Home?](docs/2026.12.29.2/existing-home.md)
-- **Visor Guide searches offline.** Press **Ctrl+F**, type a few words
-  and select a result. Right-click its panel icon to open updates, settings
-  or the optional antivirus.
-- **Welcome and Visor Live** put the most common actions on one screen.
-  On USB, check your remaining space, boot mode and root status at a glance.
+- **Install alongside an existing OS.** Home and both installable security
+  editions recognize an unformatted Linux partition on a GPT disk with an
+  existing EFI system partition. [See the two setup choices](#install-visor-linux).
+- **Set or change the live desktop password** from Welcome or Visor Live.
+  Find **Live user password** in Applications to open it again.
+- **Update packages without the missing kernel error.** A live session uses
+  its original kernel. A fresh disk installation checks the boot filesystem
+  before changing kernel files and rebuilds boot images normally.
+
+Use the new ISO for these changes. An Arch package upgrade alone leaves the
+old installer and desktop tools in place. See [troubleshooting for missing drives,
+passwords and older images](docs/2026.12.30/troubleshooting.md) or
+[switch an older Home installation to Cyphra](docs/2026.12.29.2/existing-home.md).
 
 ### Verify your download
 
-Save [SHA256SUMS](https://github.com/toxi-dev/Visor-Linux/releases/download/v2026.12.29.2-preview/SHA256SUMS)
+Save [SHA256SUMS](https://github.com/toxi-dev/Visor-Linux/releases/download/v2026.12.30-preview/SHA256SUMS)
 beside the ISO. On Linux, run the following command in that directory and
 check that the exact file you downloaded reports `OK`.
 
@@ -56,14 +60,14 @@ sha256sum --check --ignore-missing SHA256SUMS
 On Windows, open PowerShell in your download folder and substitute your ISO filename.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\visor-home-2026.12.29.1958-x86_64.iso
+Get-FileHash -Algorithm SHA256 .\visor-home-2026.12.30.1933-x86_64.iso
 ```
 
-On macOS, use `shasum -a 256 visor-home-2026.12.29.1958-x86_64.iso`. Compare the full hash with
+On macOS, use `shasum -a 256 visor-home-2026.12.30.1933-x86_64.iso`. Compare the full hash with
 the value for the same filename in SHA256SUMS. If it differs, discard the
 download and get a new copy.
 
-The [checksums in this repository](docs/2026.12.29.2/SHA256SUMS) provide a second
+The [checksums in this repository](docs/2026.12.30/SHA256SUMS) provide a second
 place to compare the values. Checksums detect damaged downloads. This preview
 does not include a detached release signature.
 
@@ -71,6 +75,9 @@ does not include a detached release signature.
 
 USB Live and USB Lab have no disk installer. Write the new image to a spare
 USB drive or try it in a VM. **Writing an image erases the selected drive.**
+
+For a temporary screen unlock password, select **Live user password**.
+To install software or run administrator commands, set a separate root password.
 
 1. Open **Visor Live** from the panel. Choose **Set root password** and
    confirm the switch to a local text console. Enter a unique password
@@ -88,14 +95,14 @@ system image in memory. **Offline session** disables network management,
 Wi-Fi supplicant and Bluetooth services for that boot.
 
 The system starts with root locked, swap disabled and UDisks masked.
-Rebooting discards local changes, packages and the temporary password.
+Rebooting discards local changes, packages and both temporary passwords.
 Administrators can still write to physical disks. Other drives, firmware
 and network services can retain records. Keep physical control of a live
 session. See [Visor Live](archlinux/live/README.md) for console and memory
 limits and the [privacy guide](archlinux/privacy/README.md) for what survives
 a restart.
 
-![Visor Live on USB Lab](docs/2026.12.29.2/usb-lab.png)
+![Visor Live on the USB Live edition](docs/2026.12.30/usb-live.png)
 
 ## Updates and local tools
 
@@ -137,7 +144,7 @@ from your Downloads folder. Substitute another ISO to test a different edition.
 ```bash
 git clone https://github.com/toxi-dev/Visor-Linux.git
 cd Visor-Linux
-./archlinux/run-vm.sh "$HOME/Downloads/visor-home-2026.12.29.1958-x86_64.iso"
+./archlinux/run-vm.sh "$HOME/Downloads/visor-home-2026.12.30.1933-x86_64.iso"
 ```
 
 For an install test on Home or either installable security edition, give the launcher a **new directory**. It creates a
@@ -145,27 +152,45 @@ For an install test on Home or either installable security edition, give the lau
 the guest. The first command exits on reboot. Run the second to boot from disk.
 
 ```bash
-./archlinux/run-vm.sh "$HOME/Downloads/visor-home-2026.12.29.1958-x86_64.iso" ./home-vm
+./archlinux/run-vm.sh "$HOME/Downloads/visor-home-2026.12.30.1933-x86_64.iso" ./home-vm
 ./archlinux/run-vm.sh --boot ./home-vm
 ```
 
 ## Install Visor Linux
 
-Home, Cybersecurity and Cybersecurity Lab open a welcome screen. Choose **Try Visor Linux**
-to explore the live desktop or **Install Visor Linux** to start Setup.
+Boot **Home**, **Cybersecurity** or **Cybersecurity Lab** in **64-bit UEFI
+mode**. Legacy BIOS supports live sessions only. Choose **Install Visor Linux**
+on Welcome or in Applications. You can try the desktop first.
 
-1. Boot the live media in **64-bit UEFI mode**. Legacy BIOS supports live sessions only.
-2. Select a blank, unmounted disk of at least **16 GiB**. Setup excludes the live drive, existing partitions and recognized filesystem signatures.
-3. Choose your administrator account, computer name and password.
-4. Check the drive path, model and capacity before typing the erase confirmation. **This writes a new GPT and replaces the contents of the selected disk.**
-5. Restart, remove the live media and sign in with the account you created.
+Back up your files before installing. If Windows uses BitLocker, have your
+[recovery key](https://learn.microsoft.com/en-us/windows/security/operating-system-security/data-protection/bitlocker/faq)
+available before changing boot settings. **Leave the target unmounted.**
+Setup lists eligible devices and mounts them itself.
 
-On the three installable live editions, `sudo -i` opens an administrator shell
-without a password. Installed systems require your account password for
-`sudo`. Direct root login stays locked on installed systems.
-Software installed in the live session does not transfer to the new system.
+| Choice | Requirements | What Setup writes |
+| --- | --- | --- |
+| **Partition** | An empty, unformatted Linux filesystem partition of at least 16 GiB on a GPT disk with one existing unmounted FAT32 EFI system partition | Formats only the selected Linux partition as ext4. Adds a separate Visor loader to the EFI partition and appends a firmware boot entry. |
+| **Whole disk** | A blank disk of at least 16 GiB with no partitions or recognized signatures | **Erases the entire selected disk** and creates a new partition table, EFI partition and Linux filesystem. |
 
-[Installed Home desktop](docs/2026.12.29.2/home-desktop.png) · [Guide search](docs/2026.12.29.2/guide.png)
+1. Select the target by **model, path and capacity**. If the list is empty,
+   check the requirements and choose **Refresh**. Setup cannot resize volumes,
+   convert raw free space into a partition or replace an existing filesystem.
+2. Choose your administrator name, computer name and **installed account
+   password**. The temporary live password and any changes to the live
+   desktop stay behind.
+3. Compare the [partition prompt](docs/2026.12.30/partition.png) and
+   [whole-disk warning](docs/2026.12.30/erasedisk.png).
+   For a partition, Setup asks for `FORMAT` and the partition path. **Cancel
+   if you see `ERASE` and want to keep anything on the disk.** The absence of
+   a recognized filesystem does not guarantee a partition has no valuable data.
+4. Restart and remove the USB. After a partition installation, select **Visor
+   Linux** in the UEFI boot menu. Setup keeps existing boot entries first.
+
+The three installable live editions allow passwordless `sudo`. A live desktop
+password unlocks the screen. On disk, `sudo` uses your new account password
+and direct root login stays locked.
+
+[Installed Home desktop](docs/2026.12.30/home-desktop.png) · [Guide search](docs/2026.12.29.2/guide.png)
 
 On the three Cyphra Public editions, right-click the pinned browser icon for
 Work Mode, Personal Mode or a private window. Personal and Work use
@@ -230,6 +255,6 @@ done
 ./archlinux/tests/check-iso.sh home ./out/visor-home-*.iso
 ```
 
-Read the [preview test results and package lists](docs/2026.12.29.2/README.md)
+Read the [preview test results and package lists](docs/2026.12.30/README.md)
 before reporting an issue. Include the edition, ISO filename, boot mode and
 hardware or VM settings. Remove passwords and personal information from logs.
