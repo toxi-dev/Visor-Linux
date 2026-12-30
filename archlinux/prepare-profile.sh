@@ -76,4 +76,10 @@ if (( lab )); then
 fi
 "$source_dir/guard/stage.sh" "$root"
 "$source_dir/desktop/stage.sh" "$root"
+cat >> "$profile/profiledef.sh" <<'EOF'
+file_permissions+=(
+    ["/usr/local/bin/visor-settings"]="0:0:755"
+    ["/usr/local/bin/visor-inspect"]="0:0:755"
+)
+EOF
 printf '%s\n' "$profile"

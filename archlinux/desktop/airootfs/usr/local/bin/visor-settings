@@ -1,0 +1,59 @@
+#!/usr/bin/python3 -I
+"""Open a requested desktop tool as the signed-in user."""
+import os
+import subprocess
+import sys
+
+KCMS = ("kcm_wallpaper", "kcm_colors", "kcm_kscreen", "kcm_pulseaudio",
+        "kcm_networkmanagement", "kcm_bluetooth", "kcm_powerdevilprofilesconfig",
+        "kcm_touchpad", "kcm_keyboard", "kcm_screenlocker", "kcm_baloofile",
+        "kcm_users", "kcm_nightlight")
+ACTIONS = {40 + i: ("/usr/bin/systemsettings", kcm) for i, kcm in enumerate(KCMS)}
+ACTIONS.update({
+    60: ("/usr/bin/systemsettings",),
+    61: ("/usr/local/bin/visor-guard",),
+    62: ("/usr/local/bin/visor-inspect",),
+    63: ("/usr/bin/konsole", "-e", "/usr/local/bin/visor-update", "--desktop"),
+    64: ("/usr/bin/qml6", "/usr/share/visor/guide/Guide.qml"),
+    65: ("/usr/bin/konsole", "--hold", "-e", "/usr/bin/fastfetch"),
+    66: ("/usr/bin/plasma-apply-colorscheme", "VisorDusk"),
+    67: ("/usr/bin/plasma-apply-colorscheme", "BreezeLight"),
+    68: ("/usr/bin/plasma-apply-colorscheme", "BreezeDark"),
+})
+for index, name in enumerate(("Visor", "VisorEstuary", "VisorLagoon", "VisorOrbit")):
+    file = f"/usr/share/wallpapers/{name}/contents/images/1920x1080.svg"
+    ACTIONS[70 + index] = ("/usr/bin/plasma-apply-wallpaperimage", file)
+
+
+def firewall():
+    try:
+        result = subprocess.run(["/usr/bin/systemctl", "is-active", "--quiet", "nftables.service"],
+                                timeout=3, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return "active" if result.returncode == 0 else "check"
+    except (OSError, subprocess.TimeoutExpired):
+        return "unknown"
+
+
+def main():
+    if os.geteuid() == 0 or len(sys.argv) != 1:
+        return "Open Visor Settings as your regular desktop user."
+    while True:
+        result = subprocess.run(["/usr/bin/qml6", "/usr/share/visor/settings/Settings.qml",
+                                 "--", firewall()]).returncode
+        if result == 0:
+            return 0
+        if result not in ACTIONS:
+            return "Visor Settings could not load."
+        try:
+            if result < 66:
+                subprocess.Popen(ACTIONS[result], stdin=subprocess.DEVNULL, start_new_session=True)
+                return 0
+            subprocess.run(ACTIONS[result], timeout=15, check=True, stdin=subprocess.DEVNULL)
+            return 0
+        except (OSError, subprocess.SubprocessError):
+            subprocess.run(["/usr/bin/kdialog", "--title", "Visor Settings", "--error",
+                            "The desktop action did not finish. Open System Settings with Meta+I."])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

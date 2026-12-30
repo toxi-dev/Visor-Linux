@@ -1,0 +1,81 @@
+#!/usr/bin/python3 -I
+"""Inspect a single local regular file without interpreting or opening it in an app."""
+import hashlib
+from html import escape
+import os
+from pathlib import Path
+import stat
+import subprocess
+import sys
+import unicodedata
+
+ACTIVE = {".appimage", ".bat", ".cmd", ".com", ".desktop", ".exe", ".jar",
+          ".js", ".msi", ".ps1", ".py", ".run", ".scr", ".sh", ".vbs"}
+DOCUMENT = {".doc", ".docx", ".gif", ".jpeg", ".jpg", ".mp3", ".mp4",
+            ".pdf", ".png", ".txt", ".webp", ".xlsx"}
+
+
+def inspect(path):
+    if not stat.S_ISREG(path.lstat().st_mode):
+        raise ValueError("Select a regular file. Links, devices and folders are excluded.")
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("The selection changed. Choose a regular file.")
+        prefix = stream.read(4096)
+        digest = hashlib.sha256(prefix)
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+        current = path.lstat()
+        if not os.path.samestat(info, current) or current.st_ctime_ns != info.st_ctime_ns:
+            raise ValueError("The file changed while being checked. Try again.")
+    suffixes = [suffix.lower() for suffix in path.suffixes]
+    flags = []
+    if any(unicodedata.category(c) in {"Cf", "Cc", "Cs"} for c in path.name):
+        flags.append("Hidden or control characters in the name")
+    if len(suffixes) > 1 and suffixes[-2] in DOCUMENT and suffixes[-1] in ACTIVE:
+        flags.append("Double extension hides a program behind a document name")
+    if info.st_mode & 0o111:
+        flags.append("Has execute permission")
+    if prefix.startswith((b"\x7fELF", b"MZ", b"#!")) or b"[Desktop Entry]" in prefix:
+        flags.append("Contains a program, script or desktop launcher header")
+    if suffixes and suffixes[-1] in ACTIVE:
+        flags.append("File extension can launch code")
+    return digest.hexdigest(), info.st_size, flags
+
+
+def dialog(*args):
+    return subprocess.run(["/usr/bin/kdialog", "--title", "Inspect download", *args],
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True)
+
+
+def main():
+    if len(sys.argv) > 2 or os.geteuid() == 0:
+        return "Choose one local file as your desktop user."
+    if len(sys.argv) == 1:
+        selected = dialog("--getopenfilename", str(Path.home()))
+        if selected.returncode:
+            return 0
+        path = Path(selected.stdout.removesuffix("\n"))
+    else:
+        path = Path(sys.argv[1])
+    try:
+        digest, size, flags = inspect(path)
+    except (ValueError, OSError) as exc:
+        reason = exc.strerror if isinstance(exc, OSError) else str(exc)
+        dialog("--error", reason)
+        return 1
+    name = "".join(c if not unicodedata.category(c).startswith("C") else f"[U+{ord(c):04X}]"
+                   for c in path.name)
+    details = "<br>".join(escape(flag) for flag in flags) or "No common filename or executable warnings."
+    report = (f"<qt><b>{escape(name)}</b> · {size:,} bytes<p>{details}</p>"
+              f"<p>SHA-256<br><tt>{digest}</tt></p>"
+              "Compare the hash with the publisher’s checksum. This local check does not scan for malware. "
+              "Use ThreatIntercept Guard for an antivirus scan.</qt>")
+    dialog("--sorry" if flags else "--msgbox", report)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

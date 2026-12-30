@@ -55,9 +55,25 @@ check_profile() (
         done < "$source_dir/editions/$group.packages"
     done
     [[ $(sort "$profile/packages.x86_64" | uniq -d) == "" ]]
-    for name in sudo pacman-contrib fakeroot python; do [[ -v packages[$name] ]]; done
+    for name in sudo pacman-contrib fakeroot python fastfetch systemsettings; do [[ -v packages[$name] ]]; done
     [[ -x $root/usr/local/bin/visor-live-password && ${file_permissions[/usr/local/bin/visor-live-password]} == 0:0:755 ]]
     [[ -s $root/usr/share/applications/visor-live-password.desktop ]]
+    for tool in visor-settings visor-inspect; do
+        [[ -x $root/usr/local/bin/$tool && ${file_permissions[/usr/local/bin/$tool]} == 0:0:755 ]]
+        [[ -s $root/usr/share/applications/$tool.desktop ]]
+    done
+    [[ -s $root/etc/xdg/fastfetch/config.jsonc && -s $root/usr/share/visor/fastfetch/visor.txt ]]
+    [[ -s $root/usr/share/color-schemes/VisorDusk.colors ]]
+    [[ -s $root/usr/share/visor/settings/Settings.qml ]]
+    ! grep -Fq '%ACCENT%' "$root/usr/share/visor/settings/Settings.qml" || exit 1
+    for theme in Visor VisorEstuary VisorLagoon VisorOrbit; do
+        [[ -s $root/usr/share/wallpapers/$theme/metadata.json ]]
+        [[ -s $root/usr/share/wallpapers/$theme/contents/images/1920x1080.svg ]]
+    done
+    grep -Fxq 'Storage=none' "$root/etc/systemd/coredump.conf.d/60-visor-privacy.conf"
+    grep -Fxq 'KeepClipboardContents=false' "$root/etc/xdg/klipperrc"
+    grep -Fxq 'only basic indexing=true' "$root/etc/xdg/baloofilerc"
+    grep -Fxq 'kernel.dmesg_restrict = 1' "$root/etc/sysctl.d/60-visor-protection.conf"
     [[ -s $root/etc/systemd/system/visor-live-pacman-keyring.service.d/10-kernel.conf ]]
     for file in 05-visor-boot.hook boot-check.py live-kernel.py; do
         [[ -s $root/usr/local/lib/visor/$file ]]

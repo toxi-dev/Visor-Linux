@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="3840" height="2160" viewBox="0 0 1920 1080">
+  <title>Visor — Orbit</title>
+  <defs>
+    <radialGradient id="shimmer" cx=".62" cy=".63" r=".65">
+      <stop stop-color="#c1a8ff"/><stop offset=".29" stop-color="#714dcb"/><stop offset=".56" stop-color="#251b50"/><stop offset="1" stop-color="#090a15"/>
+    </radialGradient>
+    <radialGradient id="sphere" cx=".35" cy=".23" r=".83">
+      <stop stop-color="#050713"/><stop offset=".73" stop-color="#0b0a23"/><stop offset=".93" stop-color="#30265d"/><stop offset=".98" stop-color="#8f80e2"/><stop offset="1" stop-color="#fbe1fa"/>
+    </radialGradient>
+    <linearGradient id="ring" x2=".96" y2=".17">
+      <stop stop-color="#594798"/><stop offset=".28" stop-color="#ae94ff"/><stop offset=".63" stop-color="#ffc0e8"/><stop offset="1" stop-color="#5340bb"/>
+    </linearGradient>
+  </defs>
+  <rect width="1920" height="1080" fill="url(#shimmer)"/>
+  <g transform="rotate(-23 1180 548)" fill="none" stroke="url(#ring)">
+    <ellipse cx="1180" cy="548" rx="935" ry="126" stroke-width="2"/>
+    <ellipse cx="1180" cy="548" rx="820" ry="107" stroke-width="16"/>
+    <ellipse cx="1180" cy="548" rx="680" ry="86" stroke-width="3"/>
+  </g>
+  <circle cx="1180" cy="468" r="369" fill="url(#sphere)"/>
+  <g transform="rotate(-23 1180 548)" fill="none" stroke="url(#ring)">
+    <path d="M245 548a935 126 0 0 0 1870 0" stroke-width="2"/>
+    <path d="M360 548a820 107 0 0 0 1640 0" stroke-width="16"/>
+    <path d="M500 548a680 86 0 0 0 1360 0" stroke-width="3"/>
+    <path d="M385 548a795 101 0 0 0 1590 0" stroke-width="1"/>
+  </g>
+  <circle cx="605" cy="350" r="64" fill="url(#sphere)"/>
+  <circle cx="1694" cy="735" r="20" fill="url(#sphere)"/>
+</svg>

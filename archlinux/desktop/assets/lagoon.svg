@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="3840" height="2160" viewBox="0 0 1920 1080">
+  <title>Visor — Lagoon</title>
+  <defs>
+    <linearGradient id="water" x1=".2" y1="0" x2=".6" y2="1">
+      <stop stop-color="#051827"/><stop offset=".55" stop-color="#084858"/><stop offset="1" stop-color="#0b1c34"/>
+    </linearGradient>
+    <linearGradient id="sea" x1=".05" y1=".1" x2=".86" y2=".9">
+      <stop stop-color="#2795ad"/><stop offset=".26" stop-color="#124061"/><stop offset=".54" stop-color="#14bba3"/><stop offset=".79" stop-color="#abf3d9"/><stop offset="1" stop-color="#2896aa"/>
+    </linearGradient>
+    <linearGradient id="surf" x1=".75" y1=".25" x2=".5" y2=".74">
+      <stop stop-color="#bdfff3"/><stop offset=".18" stop-color="#329a99"/><stop offset=".54" stop-color="#0b4657"/><stop offset="1" stop-color="#082035"/>
+    </linearGradient>
+    <linearGradient id="deep" x1=".6" y1=".1" x2=".5" y2=".8">
+      <stop stop-color="#1b848c"/><stop offset=".44" stop-color="#08415a"/><stop offset="1" stop-color="#051023"/>
+    </linearGradient>
+    <linearGradient id="rim"><stop stop-color="#146c88"/><stop offset=".57" stop-color="#c3ffed"/><stop offset="1" stop-color="#3299aa"/></linearGradient>
+  </defs>
+  <rect width="1920" height="1080" fill="url(#water)"/>
+  <path fill="url(#sea)" d="M0 670C489 249 635 986 1164 449S1748 43 1920 136V1080H0Z"/>
+  <path fill="url(#surf)" stroke="url(#rim)" stroke-width="2" d="M-5 673C431 296 778 1097 1278 445Q1580 53 1925 167V1090H-5Z"/>
+  <path fill="url(#sea)" d="M0 847Q290 776 539 870C1081 1065 1349 60 1920 461V1080H0Z"/>
+  <path fill="url(#deep)" stroke="url(#rim)" stroke-width="2" d="M-5 850Q235 763 534 888C1132 1139 1500 6 1925 474V1090H-5Z"/>
+  <path fill="url(#water)" d="M624 1080C1255 1020 1527 411 1920 469V1080Z" opacity=".65"/>
+</svg>

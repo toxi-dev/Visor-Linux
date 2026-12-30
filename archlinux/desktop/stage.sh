@@ -48,7 +48,7 @@ if [[ $edition == home || $edition == usb ]]; then
     sed -i 's/org\.cyphra\.browser\.desktop/org.cyphra.home.desktop/' "$task_manager"
 fi
 if [[ $edition == usb || $edition == usb-lab ]]; then
-    sed -i 's/applications:systemsettings\.desktop/applications:visor-live.desktop/' "$task_manager"
+    sed -i '/applications:visor-settings.desktop/i\    "applications:visor-live.desktop",' "$task_manager"
     sed -i 's/^Actions=/Actions=Live;/' "$shortcuts"
     cat >> "$shortcuts" <<'EOF'
 
@@ -79,6 +79,18 @@ install -Dm0644 -- "$assets/visor-wallpaper.svg" "$wallpaper"
 install -Dm0644 -- "$assets/visor.svg" "$icon"
 sed -i "s/#63d5df/#$accent/g; s/#277c96/#$shadow/g; s/#a9f2f1/#$rim/g" "$wallpaper"
 sed -i "s/#8bc6d1/#$accent/g" "$icon"
+
+for name in Estuary Lagoon Orbit; do
+    folder="usr/share/wallpapers/Visor$name"
+    install -Dm0644 -- "$assets/${name,,}.svg" "$(image_path "$folder/contents/images/1920x1080.svg")"
+    printf '{"KPlugin":{"Id":"Visor%s","Name":"Visor %s"}}\n' "$name" "$name" > "$(image_path "$folder/metadata.json")"
+done
+
+settings=$(image_path usr/share/visor/settings/Settings.qml)
+sed -i "s/%ACCENT%/$accent/g" "$settings"
+for app in visor-settings visor-inspect; do
+    chmod 0755 "$(image_path "usr/local/bin/$app")"
+done
 
 display_manager=$(image_path etc/systemd/system/display-manager.service)
 default_target=$(image_path etc/systemd/system/default.target)

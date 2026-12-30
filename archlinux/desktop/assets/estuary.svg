@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="3840" height="2160" viewBox="0 0 1920 1080">
+  <title>Visor — Estuary</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#455578"/><stop offset=".43" stop-color="#de8a77"/><stop offset=".64" stop-color="#ffd296"/><stop offset="1" stop-color="#773346"/>
+    </linearGradient>
+    <radialGradient id="haze"><stop stop-color="#ffdc99"/><stop offset="1" stop-color="#ff956e" stop-opacity="0"/></radialGradient>
+    <linearGradient id="water" x2=".15" y2="1">
+      <stop stop-color="#f69c7b"/><stop offset=".48" stop-color="#874a69"/><stop offset="1" stop-color="#291c42"/>
+    </linearGradient>
+    <linearGradient id="coast" x2=".7" y2=".6">
+      <stop stop-color="#603455"/><stop offset="1" stop-color="#151b34"/>
+    </linearGradient>
+    <linearGradient id="sun" x2="0" y2="1"><stop stop-color="#fff5c3"/><stop offset="1" stop-color="#ffd383"/></linearGradient>
+  </defs>
+  <rect width="1920" height="1080" fill="url(#sky)"/>
+  <ellipse cx="1290" cy="493" rx="730" ry="650" fill="url(#haze)"/>
+  <circle cx="1290" cy="499" r="127" fill="url(#sun)"/>
+  <path fill="#d37465" d="M0 347Q212 383 366 469T703 536Q877 482 1012 539T1409 561T1920 431V730H0Z"/>
+  <path fill="#aa5464" d="M0 386Q117 401 271 505T576 567Q698 525 885 589T1349 633Q1479 627 1662 540T1920 480V745H0Z"/>
+  <path fill="#82445e" d="M0 556Q237 486 484 580T1015 669L1920 613V709H0Z"/>
+  <path fill="url(#water)" d="M0 660H1920V1080H0Z"/>
+  <path fill="#ffd6a2" opacity=".8" d="M1194 666l218 2-174 4 136 6-237 1 199 4-110 8 226 3-284 3 129-5-130-5 82-6-160-2 194-8zM1180 712h307l-236 7 110 6-163-3 71-5zM1120 741l302 1-188 6zM1160 775l324 4-225 2zM1239 817l124 3-120 1z"/>
+  <path fill="#512c51" d="M1920 517Q1732 507 1599 615T1362 671L1920 701Z"/>
+  <path fill="url(#coast)" d="M0 473C265 536 241 575 502 603S777 701 1139 722L651 766Q535 790 851 828T1542 1080H0Z"/>
+  <path fill="#19182d" d="M1920 619Q1800 642 1667 716Q1588 763 1444 800Q1748 830 1665 862Q1558 904 1038 937Q644 958 455 1080H1920Z"/>
+  <path fill="#0f1022" d="M0 784Q219 904 488 917T1124 1080H0Z"/>
+</svg>

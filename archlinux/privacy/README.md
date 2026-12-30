@@ -12,6 +12,28 @@ Keep physical control of a live desktop. It signs in automatically and skips
 automatic screen locking. A root password protects administrator commands.
 It leaves the desktop, your files and signed-in accounts accessible.
 
+## Desktop defaults
+
+All editions use session-only clipboard history and index file names
+without indexing file contents by default. Change these in the Plasma
+clipboard menu and **Visor Settings → Privacy → File search**. Existing
+account preferences can override the defaults. Older search indexes,
+clipboard data and crash files are left untouched.
+
+The [crash settings](airootfs/etc/systemd/coredump.conf.d/60-visor-privacy.conf)
+disable saving and processing core dumps in systemd. Crash logs can still
+contain metadata. The [kernel settings](airootfs/etc/sysctl.d/60-visor-protection.conf)
+restrict kernel log and pointer access and tighten checks on opening files
+and FIFOs in shared sticky directories. When available, [Yama](https://docs.kernel.org/admin-guide/LSM/Yama.html)
+restricts debugger attachment to unrelated processes. Launch the program
+under your debugger if attaching to an existing process fails.
+
+**Inspect with Visor** reads one local regular file and calculates SHA-256.
+It flags executable headers, misleading double extensions and invisible
+control characters. It skips symbolic links and special files. It does
+not upload the file or check malware signatures. For antivirus scans see
+[ThreatIntercept Guard](../guard/README.md).
+
 ## Check a USB session
 
 Open **Visor Live → Session and privacy details** or run `visor-live --status`.

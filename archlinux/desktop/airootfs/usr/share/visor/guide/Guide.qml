@@ -56,10 +56,10 @@ ApplicationWindow {
                 usb
                     ? ["Open Visor Live", "Select Visor Live on the panel to check free space, set a temporary root password or install software. Your settings and password reset on reboot."]
                     : ["Try it or install it", "Boot in UEFI mode. Setup can use a blank disk or an empty Linux partition with an existing EFI partition. Leave them unmounted. Check the target carefully and back up your files and recovery keys first."],
-                ["Get connected", "Choose the network icon beside the clock to join Wi-Fi. Open System Settings to change the display, sound or trackpad."],
+                ["Get connected", "Choose the network icon beside the clock to join Wi-Fi. Open Visor Settings for displays, sound and input. Press Meta+I for all KDE System Settings."],
                 ["Quick access", "Right-click Visor Guide on the panel for updates, optional ThreatIntercept Guard and System Settings. Press Meta (the Windows key) to find any app."],
                 ["Adjust the display", "If a window is cut off, hold Meta and drag it with the left mouse button. In System Settings, open Display & Monitor to adjust resolution or scale."],
-                ["Make it yours", "Right-click the desktop to change the wallpaper. Right-click an open app on the panel and choose Pin to Task Manager."]
+                ["Make it yours", "Open Visor Settings to choose a background or apply Visor Dusk. Right-click an open app on the panel and choose Pin to Task Manager."]
             ]
         },
         {
@@ -72,7 +72,7 @@ ApplicationWindow {
                 ["ThreatIntercept Guard · optional", "Open ThreatIntercept Guard in Applications for an optional antivirus scanner. Review the download before installing it for your account. Live installs disappear at restart. A clean scan cannot guarantee safety."],
                 usesPublic
                     ? ["Cyphra Public", "Right-click the browser on the panel to choose Personal or Work. Visor Updates does not update the bundled browser. Use a current browser for sensitive activity."]
-                    : ["Cyphra Home", "Web links open in Cyphra Home. Right-click the panel icon for a private window. The bundled engine needs a separate update. Use a current browser for sensitive activity."],
+                    : ["Cyphra Home", "Web links open in Cyphra Home. Right-click the panel icon for a private window. Browser releases are separate from Arch package updates. Use a current browser for sensitive activity."],
                 ["Live user password", "Open Live User Password in Applications to set or change the liveuser password until restart. USB Live and USB Lab use a separate temporary root password for sudo. Installed systems use the administrator account you create in Setup."],
                 ["Refresh live media", "Live changes disappear when you restart. To update the USB itself, download a newer Visor ISO and verify its SHA-256 checksum before writing the drive."]
             ]
@@ -101,6 +101,8 @@ ApplicationWindow {
                 usb
                     ? ["Temporary storage", "The live system disables swap and automatic disk mounting. Files you explicitly write to another drive or send over a network can remain there."]
                     : ["Live and installed sessions", "The live desktop resets on reboot. Files and settings on an installed system persist. The installer currently creates an unencrypted filesystem."],
+                ["Inspect a download", "In Dolphin, right-click a local file and choose Inspect with Visor. Compare the SHA-256 with the publisher’s checksum. This checks for suspicious names and executable headers. Use ThreatIntercept Guard for an antivirus scan."],
+                ["Clipboard and file search", "Clipboard history resets between sessions by default. File search indexes names without reading file contents by default. To review your settings, open the clipboard menu or Visor Settings → Privacy → File search."],
                 ["Check the firewall", "In Konsole, run systemctl is-active nftables to check whether the firewall service is running."],
                 ["Browser privacy", "A private window still exposes network traffic to the sites you visit. Downloads and bookmarks can remain after you close the window."],
                 usb
@@ -112,6 +114,7 @@ ApplicationWindow {
             name: "Shortcuts",
             rows: [
                 ["Ctrl + F in Visor Guide", "Search all topics offline. Press Escape to clear your search or to close the guide."],
+                ["Meta + I", "Open KDE System Settings. For wallpapers, devices, privacy and updates, search for Visor Settings."],
                 ["Meta + E", "Open Dolphin. Press F3 for a split view or Ctrl + L to type a path."],
                 ["Ctrl + Alt + T", "Open Konsole. Use Ctrl + Shift + C and Ctrl + Shift + V to copy and paste."],
                 ["Alt + Space", "Open KRunner to find applications, perform calculations or convert units."],

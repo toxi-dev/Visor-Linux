@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Inspect Download
+Comment=Check a local file for misleading names and executable headers, and calculate its SHA-256
+Keywords=SHA256;check;file;hash;download;privacy;verify;
+Icon=document-preview
+Exec=/usr/local/bin/visor-inspect %f
+Categories=Qt;KDE;Utility;
+StartupNotify=true

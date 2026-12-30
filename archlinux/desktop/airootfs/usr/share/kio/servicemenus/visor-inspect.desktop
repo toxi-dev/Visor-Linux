@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Service
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+MimeType=application/octet-stream;
+X-KDE-Protocol=file
+X-KDE-MaxNumberOfUrls=1
+Actions=Inspect;
+
+[Desktop Action Inspect]
+Name=Inspect with Visor
+Icon=document-preview
+Exec=/usr/local/bin/visor-inspect %f

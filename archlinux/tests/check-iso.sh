@@ -46,7 +46,12 @@ fi
 # Check the actual modes in SquashFS. Archiso may change overlay permissions.
 installer=(usr/local/bin/visor-installer usr/local/lib/visor/installer/{install,finalize}.py)
 browser_exec=(usr/bin/cyphra opt/Cyphra/{cyphra,runtime/librewolf,runtime/librewolf-bin})
-extras=(usr/local/bin/visor-live-password usr/share/applications/visor-live-password.desktop
+extras=(usr/local/bin/{visor-settings,visor-inspect} usr/share/visor/{settings/Settings.qml,fastfetch/visor.txt}
+    usr/share/wallpapers/{VisorEstuary,VisorLagoon,VisorOrbit}/contents/images/1920x1080.svg
+    usr/share/kio/servicemenus/visor-inspect.desktop usr/share/color-schemes/VisorDusk.colors
+    etc/sysctl.d/60-visor-protection.conf etc/systemd/coredump.conf.d/60-visor-privacy.conf
+    etc/xdg/{klipperrc,baloofilerc} etc/xdg/fastfetch/config.jsonc usr/share/applications/{visor-inspect,visor-settings}.desktop
+    usr/local/bin/visor-live-password usr/share/applications/visor-live-password.desktop
     etc/systemd/system/visor-live-pacman-keyring.service.d/10-kernel.conf
     usr/local/lib/visor/{05-visor-boot.hook,boot-check.py,live-kernel.py}
     usr/local/bin/visor-guard usr/share/applications/visor-guard.desktop
@@ -66,6 +71,20 @@ check_mode() {
         die "Bad mode, ownership or missing file: $1"
 }
 check_mode usr/share/wallpapers/Visor/contents/images/1920x1080.svg -rw-r--r--
+for app in visor-inspect visor-settings; do
+    check_mode usr/local/bin/"$app" -rwxr-xr-x
+    check_mode usr/share/applications/"$app".desktop -rw-r--r--
+done
+for name in VisorEstuary VisorLagoon VisorOrbit; do
+    check_mode usr/share/wallpapers/"$name"/contents/images/1920x1080.svg -rw-r--r--
+done
+for path in usr/share/kio/servicemenus/visor-inspect.desktop usr/share/color-schemes/VisorDusk.colors \
+    etc/sysctl.d/60-visor-protection.conf etc/systemd/coredump.conf.d/60-visor-privacy.conf \
+    etc/xdg/{klipperrc,baloofilerc} usr/share/visor/fastfetch/visor.txt; do
+    check_mode "$path" -rw-r--r--
+done
+check_mode usr/share/visor/settings/Settings.qml -rw-r--r--
+check_mode etc/xdg/fastfetch/config.jsonc -rw-r--r--
 check_mode usr/local/bin/visor-update -rwxr-xr-x
 check_mode usr/share/applications/visor-update.desktop -rw-r--r--
 check_mode etc/systemd/system/visor-live-pacman-keyring.service -rw-r--r--

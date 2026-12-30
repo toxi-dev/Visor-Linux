@@ -1,0 +1,14 @@
+{
+    "logo": {
+        "type": "file",
+        "source": "/usr/share/visor/fastfetch/visor.txt",
+        "color": { "1": "cyan", "2": "light_cyan", "3": "light_white" },
+        "padding": { "left": 1, "right": 3, "top": 1 }
+    },
+    "display": { "color": { "keys": "cyan", "title": "light_cyan" }, "separator": "  " },
+    "modules": [
+        "title", "separator", "os", "kernel", "uptime", "packages",
+        "de", "wm", "terminal", "cpu", "gpu", "memory", "disk",
+        "break", "colors"
+    ]
+}

@@ -249,7 +249,7 @@ expects one Home ISO in `out`.
 
 ```bash
 ./archlinux/tests/check-profiles.sh
-for suite in installer/core installer/gui updates live lab guard; do
+for suite in installer/core installer/gui updates live lab guard desktop; do
     python3 -B -m unittest discover -s "archlinux/$suite" || exit 1
 done
 ./archlinux/tests/check-iso.sh home ./out/visor-home-*.iso

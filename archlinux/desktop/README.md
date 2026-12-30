@@ -1,5 +1,27 @@
 # Visor Linux desktop
 
+Search for **Visor Settings** in Applications. The panel shortcut opens
+the same window on a new profile. Press **Meta+I** for KDE System Settings.
+
+- **Desktop** applies Fold, Estuary, Lagoon or Orbit in one click. Use
+  **All wallpapers** for your own images. Try Visor Dusk or either Breeze
+  color scheme. The window closes after applying a choice.
+- **Devices** opens the Plasma pages for monitors, audio, network, Bluetooth,
+  power, touchpad and keyboard. Available options depend on your hardware.
+- **Privacy** shows the firewall service state and links to file search,
+  screen locking, account settings and the optional antivirus. Right-click a
+  local file in Dolphin and choose **Inspect with Visor** to check its name,
+  program header, execute bits and SHA-256 without launching it. Compare the
+  digest with a trusted source. A match alone cannot establish file safety.
+- **Help** opens Visor Guide, package updates or a system summary. Run
+  `fastfetch` in Konsole for the same summary and two-tone V. A personal
+  Fastfetch configuration takes precedence over the Visor default.
+
+The settings and inspection tools run on demand as the desktop user.
+**Ctrl+Tab** cycles between settings pages. **Esc** closes the window.
+
+## Offline help
+
 Open **Visor Guide** on the panel for desktop shortcuts, software updates
 and privacy settings. Press **Ctrl+F** to search across topics. Search
 matches every word you enter, in any order. Try `private window` or
@@ -24,13 +46,13 @@ Breeze application icons.
 
 | Edition | Accent | Additional panel apps |
 | --- | --- | --- |
-| Home | Cyan | System Settings |
+| Home | Cyan | — |
 | USB Live | Mint | Visor Live |
-| Cybersecurity | Blue | System Settings |
-| Cybersecurity Lab | Amber | System Settings and Visor Lab Tools |
+| Cybersecurity | Blue | — |
+| Cybersecurity Lab | Amber | Visor Lab Tools |
 | USB Lab | Violet | Visor Live and Visor Lab Tools |
 
-Every edition pins Dolphin, Konsole, Visor Guide and a
+Every edition pins Visor Settings, Dolphin, Konsole, Visor Guide and a
 [Cyphra browser](../browser/README.md). Home and USB Live pin Cyphra Home.
 The three security editions pin Cyphra Public. To preview the guide after
 staging, use Qt 6 on a graphical Arch host and run

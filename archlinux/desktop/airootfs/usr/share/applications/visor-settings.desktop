@@ -1,0 +1,31 @@
+[Desktop Entry]
+Type=Application
+Name=Visor Settings
+GenericName=Settings
+Comment=Personalize your desktop, configure devices and review protections
+Keywords=Settings;Preferences;Wallpaper;Appearance;Network;Bluetooth;Privacy;Security;Help;Update;
+Exec=/usr/local/bin/visor-settings
+Icon=preferences-system
+Categories=Qt;KDE;Settings;
+StartupNotify=true
+Actions=All;Backgrounds;Display;Sound;
+
+[Desktop Action All]
+Name=All System Settings
+Icon=preferences-system
+Exec=/usr/bin/systemsettings
+
+[Desktop Action Backgrounds]
+Name=Wallpaper
+Icon=preferences-desktop-wallpaper
+Exec=/usr/bin/systemsettings kcm_wallpaper
+
+[Desktop Action Display]
+Name=Displays
+Icon=video-display
+Exec=/usr/bin/systemsettings kcm_kscreen
+
+[Desktop Action Sound]
+Name=Sound
+Icon=audio-volume-high
+Exec=/usr/bin/systemsettings kcm_pulseaudio
