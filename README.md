@@ -2,10 +2,10 @@
   <img src="archlinux/desktop/assets/visor.svg" width="72" alt="">
   <h1>Visor Linux</h1>
   <p>An Arch-based desktop with KDE Plasma, built in five editions.</p>
-  <p><a href="https://github.com/toxi-dev/Visor-Linux/releases/tag/v2026.12.30-preview">Download the December 30 preview</a> · <a href="#try-it-in-a-vm">Try in a VM</a> · <a href="#build-from-source">Build from source</a> · <a href="docs/2026.12.30/README.md">Test results</a></p>
+  <p><a href="https://github.com/toxi-dev/Visor-Linux/releases/tag/v2026.12.31-preview">Download the December 31 preview</a> · <a href="#try-it-in-a-vm">Try in a VM</a> · <a href="#build-from-source">Build from source</a> · <a href="docs/2026.12.31/README.md">Test results</a></p>
 </div>
 
-![Visor Linux Home live session with Setup, the desktop and utilities](docs/2026.12.30/welcome.png)
+![Visor Settings with four wallpaper choices and three color schemes on Home](docs/2026.12.31/settings.png)
 
 ## Choose an edition
 
@@ -15,23 +15,43 @@ on removable media. The smaller **Cybersecurity** edition includes just the
 base audit tools. All editions share Plasma on Wayland, PipeWire audio,
 NetworkManager, an nftables firewall and open Mesa graphics drivers.
 
-| December 30 · x86_64 | Size | What you get |
+| December 31 · x86_64 | Size | What you get |
 | --- | ---: | --- |
-| [Home ISO](https://github.com/toxi-dev/Visor-Linux/releases/download/v2026.12.30-preview/visor-home-2026.12.30.1933-x86_64.iso) | 1.74 GiB | Cyphra Home, Dolphin, Kate, Ark, an image viewer and Konsole. |
-| [USB Live ISO](https://github.com/toxi-dev/Visor-Linux/releases/download/v2026.12.30-preview/visor-usb-2026.12.30.1933-x86_64.iso) | 1.73 GiB | Portable Cyphra Home desktop with Kate, Ark, an image viewer, rsync and btop. |
-| [USB Lab ISO](https://github.com/toxi-dev/Visor-Linux/releases/download/v2026.12.30-preview/visor-usb-lab-2026.12.30.1933-x86_64.iso) | 1.90 GiB | Cyphra Public, temporary storage and the full set of Lab tools. |
-| [Cybersecurity ISO](https://github.com/toxi-dev/Visor-Linux/releases/download/v2026.12.30-preview/visor-cybersecurity-2026.12.30.1933-x86_64.iso) | 1.74 GiB | Cyphra Public, Lynis, Sleuth Kit and YARA for local audits and file triage. |
-| [Cybersecurity Lab ISO](https://github.com/toxi-dev/Visor-Linux/releases/download/v2026.12.30-preview/visor-cybersecurity-lab-2026.12.30.1933-x86_64.iso) | 1.90 GiB | Cybersecurity plus the Lab launcher, Wireshark, Volatility 3, TestDisk, ClamAV, GNU ddrescue and system monitors. |
+| [Home ISO](https://github.com/toxi-dev/Visor-Linux/releases/download/v2026.12.31-preview/visor-home-2026.12.31.1008-x86_64.iso) | 1.75 GiB | Cyphra Home, Dolphin, Kate, Ark, an image viewer and Konsole. |
+| [USB Live ISO](https://github.com/toxi-dev/Visor-Linux/releases/download/v2026.12.31-preview/visor-usb-2026.12.31.1007-x86_64.iso) | 1.73 GiB | Portable Cyphra Home desktop with Kate, Ark, an image viewer, rsync and btop. |
+| [USB Lab ISO](https://github.com/toxi-dev/Visor-Linux/releases/download/v2026.12.31-preview/visor-usb-lab-2026.12.31.1007-x86_64.iso) | 1.90 GiB | Cyphra Public, temporary storage and the full set of Lab tools. |
+| [Cybersecurity ISO](https://github.com/toxi-dev/Visor-Linux/releases/download/v2026.12.31-preview/visor-cybersecurity-2026.12.31.1008-x86_64.iso) | 1.74 GiB | Cyphra Public, Lynis, Sleuth Kit and YARA for local audits and file triage. |
+| [Cybersecurity Lab ISO](https://github.com/toxi-dev/Visor-Linux/releases/download/v2026.12.31-preview/visor-cybersecurity-lab-2026.12.31.1008-x86_64.iso) | 1.90 GiB | Cybersecurity plus the Lab launcher, Wireshark, Volatility 3, TestDisk, ClamAV, GNU ddrescue and system monitors. |
 
 > [!WARNING]
 > These are development images. The installer uses an unencrypted disk and
 > release Secure Boot is pending. Test in a VM before using physical hardware.
-> Cyphra 0.9.1 bundles [Gecko 158.0.1](https://github.com/toxi-dev/Cyphra/blob/v0.9.1/engine-lock.json),
-> which predates [later security fixes](https://www.mozilla.org/en-US/security/known-vulnerabilities/firefox/).
-> Use an up-to-date browser for sensitive activity. Pacman does not update
-> the [bundled Cyphra installation](archlinux/browser/README.md).
+> The ISO checksums are unsigned. The browser has its own signed update
+> channel. Check for updates before browsing on older media.
 
-### What changed on December 30
+### What's new on December 31
+
+Open **Visor Settings** from the panel or app menu. Choose **Estuary** for
+a sunset, **Lagoon** for cooler tones, **Orbit** for a night sky or **Fold**
+for the original Visor wallpaper. Try **Visor Dusk** or either Breeze color
+scheme. Press **Meta+I** for full KDE settings. Run `fastfetch` in Konsole
+to see the [new logo](docs/2026.12.31/fastfetch.png).
+
+- **Cyphra 0.9.3** ships on every edition. Close the browser and choose
+  **Visor Settings → Help → Cyphra Updates** on disk. Check for a release
+  without installing anything with `visor-cyphra-update --check`.
+- **Inspect with Visor** in Dolphin checks a local file's name, executable
+  headers, permissions and SHA-256. It never launches the file. For a
+  malware scan, see [Optional antivirus](#optional-antivirus).
+- **Privacy defaults** keep clipboard history within the session, index
+  names only and disable systemd crash dump storage. See the [limits
+  and debugging trade-offs](archlinux/privacy/README.md).
+- **Shared EFI setup** checks the new boot path, existing entries and
+  boot order. If Setup says the files were installed but the entry could
+  not be verified, use the displayed UEFI boot-from-file path. Do not
+  repeat the format step.
+
+### Also included from December 30
 
 - **Install alongside an existing OS.** Home and both installable security
   editions recognize an unformatted Linux partition on a GPT disk with an
@@ -45,11 +65,11 @@ NetworkManager, an nftables firewall and open Mesa graphics drivers.
 Use the new ISO for these changes. An Arch package upgrade alone leaves the
 old installer and desktop tools in place. See [troubleshooting for missing drives,
 passwords and older images](docs/2026.12.30/troubleshooting.md) or
-[switch an older Home installation to Cyphra](docs/2026.12.29.2/existing-home.md).
+[update Cyphra on an older installation](docs/2026.12.31/updating.md).
 
 ### Verify your download
 
-Save [SHA256SUMS](https://github.com/toxi-dev/Visor-Linux/releases/download/v2026.12.30-preview/SHA256SUMS)
+Save [SHA256SUMS](https://github.com/toxi-dev/Visor-Linux/releases/download/v2026.12.31-preview/SHA256SUMS)
 beside the ISO. On Linux, run the following command in that directory and
 check that the exact file you downloaded reports `OK`.
 
@@ -60,14 +80,14 @@ sha256sum --check --ignore-missing SHA256SUMS
 On Windows, open PowerShell in your download folder and substitute your ISO filename.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\visor-home-2026.12.30.1933-x86_64.iso
+Get-FileHash -Algorithm SHA256 .\visor-home-2026.12.31.1008-x86_64.iso
 ```
 
-On macOS, use `shasum -a 256 visor-home-2026.12.30.1933-x86_64.iso`. Compare the full hash with
+On macOS, use `shasum -a 256 visor-home-2026.12.31.1008-x86_64.iso`. Compare the full hash with
 the value for the same filename in SHA256SUMS. If it differs, discard the
 download and get a new copy.
 
-The [checksums in this repository](docs/2026.12.30/SHA256SUMS) provide a second
+The [checksums in this repository](docs/2026.12.31/SHA256SUMS) provide a second
 place to compare the values. Checksums detect damaged downloads. This preview
 does not include a detached release signature.
 
@@ -76,7 +96,7 @@ does not include a detached release signature.
 USB Live and USB Lab have no disk installer. Write the new image to a spare
 USB drive or try it in a VM. **Writing an image erases the selected drive.**
 
-For a temporary screen unlock password, select **Live user password**.
+Before locking the screen, set a temporary **Live User Password**.
 To install software or run administrator commands, set a separate root password.
 
 1. Open **Visor Live** from the panel. Choose **Set root password** and
@@ -118,14 +138,15 @@ visor-update --install tree
 ```
 
 [Visor Updates](archlinux/updates/README.md) covers repository packages.
-Bundled Cyphra and Visor-specific files require separate releases.
+For [Cyphra](archlinux/browser/README.md), use `visor-cyphra-update` separately.
+New Visor desktop tools and Setup ship on the ISO.
 The [offline guide](archlinux/desktop/README.md) is pinned on all editions.
 The two Lab images also pin [Visor Lab Tools](archlinux/lab/README.md) for
 checksums, metadata, saved captures and local system monitors.
 
 ### Optional antivirus
 
-Open **ThreatIntercept Guard** in Applications or run `visor-guard`.
+Open **Visor Settings → Privacy → ThreatIntercept Guard** or run `visor-guard`.
 Choose **Download and open** to install the [28.1 MiB Linux release](https://github.com/toxi-dev/ThreatIntercept-Guard/releases/tag/v0.3.16)
 for your account. Visor verifies the download and checks the executable on launch.
 Cancel to skip the download. The launcher adds no background service.
@@ -144,7 +165,7 @@ from your Downloads folder. Substitute another ISO to test a different edition.
 ```bash
 git clone https://github.com/toxi-dev/Visor-Linux.git
 cd Visor-Linux
-./archlinux/run-vm.sh "$HOME/Downloads/visor-home-2026.12.30.1933-x86_64.iso"
+./archlinux/run-vm.sh "$HOME/Downloads/visor-home-2026.12.31.1008-x86_64.iso"
 ```
 
 For an install test on Home or either installable security edition, give the launcher a **new directory**. It creates a
@@ -152,7 +173,7 @@ For an install test on Home or either installable security edition, give the lau
 the guest. The first command exits on reboot. Run the second to boot from disk.
 
 ```bash
-./archlinux/run-vm.sh "$HOME/Downloads/visor-home-2026.12.30.1933-x86_64.iso" ./home-vm
+./archlinux/run-vm.sh "$HOME/Downloads/visor-home-2026.12.31.1008-x86_64.iso" ./home-vm
 ./archlinux/run-vm.sh --boot ./home-vm
 ```
 
@@ -190,7 +211,7 @@ The three installable live editions allow passwordless `sudo`. A live desktop
 password unlocks the screen. On disk, `sudo` uses your new account password
 and direct root login stays locked.
 
-[Installed Home desktop](docs/2026.12.30/home-desktop.png) · [Guide search](docs/2026.12.29.2/guide.png)
+[Installed Home desktop](docs/2026.12.31/settings.png) · [Guide search](docs/2026.12.29.2/guide.png)
 
 On the three Cyphra Public editions, right-click the pinned browser icon for
 Work Mode, Personal Mode or a private window. Personal and Work use
@@ -255,6 +276,6 @@ done
 ./archlinux/tests/check-iso.sh home ./out/visor-home-*.iso
 ```
 
-Read the [preview test results and package lists](docs/2026.12.30/README.md)
+Read the [preview test results and package lists](docs/2026.12.31/README.md)
 before reporting an issue. Include the edition, ISO filename, boot mode and
 hardware or VM settings. Remove passwords and personal information from logs.
