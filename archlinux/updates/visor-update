@@ -133,15 +133,20 @@ def update(args):
     if input("Continue to pacman? [y/N] ").strip().lower() not in ("y", "yes"):
         print("Cancelled before any system changes.")
         return 0
-    result = subprocess.run(["/usr/bin/sudo", "--", PACMAN, "-Syu", *packages])
+    managed = not live and any((SECURE_BOOT / name).is_file() for name in ("image.json", "pending.json"))
+    if managed:
+        print("Managed Secure Boot image · the secure updater verifies and re-signs the image.")
+        result = subprocess.run(["/usr/bin/sudo", "--", "/usr/local/bin/visor-secure-update",
+                                 "--", * (args.install or [])])
+    else:
+        result = subprocess.run(["/usr/bin/sudo", "--", PACMAN, "-Syu", *packages])
     if result.returncode:
         raise UpdateError("The transaction was cancelled or failed. Review pacman's messages above.\n"
                           "Resolve any errors and retry a full upgrade. Keep signature checks enabled.")
     if live:
         print("Live changes last only until restart.")
-    elif any((SECURE_BOOT / name).is_file() for name in ("image.json", "pending.json")):
-        print("Review pacman's boot checks. Run sudo visor-secure-boot status and resolve "
-              "any signed image warnings before restarting.")
+    elif managed:
+        print("Secure update verified the signed image. Review all package messages before restarting.")
     else:
         print("Review pacman's messages. Restart after a kernel upgrade only if the boot image built successfully.")
     return 0

@@ -115,7 +115,9 @@ class TestUpdate(unittest.TestCase):
                 self.command.side_effect = [self.updates, self.success]
                 self.assertEqual(self.invoke(), 0)
                 self.assertEqual(self.command.call_count, 2)
-                self.assertEqual("sudo visor-secure-boot status" in self.output.getvalue(), bool(record))
+                self.assertEqual("Secure update verified" in self.output.getvalue(), bool(record))
+                if record:
+                    self.command.assert_called_with(["/usr/bin/sudo", "--", "/usr/local/bin/visor-secure-update", "--"])
                 if record:
                     (Path(work) / record).unlink()
 

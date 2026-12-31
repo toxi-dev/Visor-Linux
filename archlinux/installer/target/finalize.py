@@ -126,7 +126,7 @@ def set_login_and_identity(target, username, hostname, password):
     for relative in LIVE_ONLY_FILES:
         target_path(target, relative).unlink(missing_ok=True)
     remove_tree(target, "usr/local/lib/visor/installer")
-    for name in ("05-visor-boot.hook", "99-visor-secure-boot.hook"):
+    for name in ("04-visor-secure-update.hook", "05-visor-boot.hook", "99-visor-secure-boot.hook"):
         hook = target_path(target, "usr/local/lib/visor/" + name)
         dest = target_path(target, "etc/pacman.d/hooks/" + name)
         dest.parent.mkdir(parents=True, exist_ok=True)

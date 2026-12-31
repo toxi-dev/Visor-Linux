@@ -62,6 +62,8 @@ check_profile() (
     [[ -x $root/usr/local/bin/visor-cyphra-update && ${file_permissions[/usr/local/bin/visor-cyphra-update]} == 0:0:755 ]]
     [[ -x $root/usr/local/bin/visor-secure-boot && ${file_permissions[/usr/local/bin/visor-secure-boot]} == 0:0:755 ]]
     cmp "$root/usr/local/bin/visor-secure-boot" "$source_dir/secureboot/visor-secure-boot"
+    [[ -x $root/usr/local/bin/visor-secure-update && ${file_permissions[/usr/local/bin/visor-secure-update]} == 0:0:755 ]]
+    cmp "$root/usr/local/bin/visor-secure-update" "$source_dir/secureboot/visor-secure-update"
     [[ ! -e $root/var/lib/visor/secure-boot ]]
     for tool in visor-settings visor-inspect; do
         [[ -x $root/usr/local/bin/$tool && ${file_permissions[/usr/local/bin/$tool]} == 0:0:755 ]]
@@ -80,7 +82,7 @@ check_profile() (
     grep -Fxq 'only basic indexing=true' "$root/etc/xdg/baloofilerc"
     grep -Fxq 'kernel.dmesg_restrict = 1' "$root/etc/sysctl.d/60-visor-protection.conf"
     [[ -s $root/etc/systemd/system/visor-live-pacman-keyring.service.d/10-kernel.conf ]]
-    for file in 05-visor-boot.hook 99-visor-secure-boot.hook boot-check.py live-kernel.py; do
+    for file in 04-visor-secure-update.hook 05-visor-boot.hook 99-visor-secure-boot.hook boot-check.py live-kernel.py; do
         [[ -s $root/usr/local/lib/visor/$file ]]
         cmp "$root/usr/local/lib/visor/$file" "$source_dir/updates/$file"
     done

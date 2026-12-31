@@ -323,10 +323,10 @@ class PartitionTests(unittest.TestCase):
             self.install()
         self.assertEqual(self.order, "0002,0001,000A")
 
-    def test_setup_activates_both_boot_checks_only_in_target(self):
+    def test_setup_activates_all_boot_checks_only_in_target(self):
         helpers = self.work / "usr/local/lib/visor"
         helpers.mkdir(parents=True)
-        names = ("05-visor-boot.hook", "99-visor-secure-boot.hook")
+        names = ("04-visor-secure-update.hook", "05-visor-boot.hook", "99-visor-secure-boot.hook")
         for name in names:
             (helpers / name).write_text(name)
         with patch.object(finalize, "chroot"):

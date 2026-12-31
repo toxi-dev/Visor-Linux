@@ -89,6 +89,26 @@ On a test machine already configured to trust your certificate, use the firmware
 
 Pacman checks for stale managed images after relevant package transactions. If it warns, review the update output, mount the original ESP and repeat the signing command with the original certificate and key **before rebooting**. Also rebuild after changing initramfs inputs or boot configuration manually. Run `sudo visor-secure-boot status` for the full check with the ESP mounted. An unmounted shared ESP prevents verification of the signed file itself. No service stores your key or signs updates in the background.
 
+### Optional managed updates
+
+An installed system using an owner-controlled Btrfs signing partition can use
+`visor-secure-update`. A root-only `/etc/visor/secure-boot-auto.json` must specify
+the confirmed EFI and key partition UUIDs, relative private key and PEM certificate
+paths (relative to Btrfs subvolume ID 5), and the SHA-256 of the certificate file.
+Do not put private keys on the ESP or publish this machine-specific configuration.
+The certificate must already be in the firmware db and match the managed image.
+
+With that configuration, run `visor-update` from your desktop; it verifies the
+existing UKI and enrolled certificate, mounts the key partition read-only in a
+private namespace, retains a previous UKI copy, performs a full trusted package
+transaction including the signing tools, and generates and verifies the new UKI
+after pacman exits. A pretransaction hook refuses direct boot-affecting pacman
+updates while the automatic configuration is active. The private key is never
+copied. Failure stops the updater; do not reboot until the signed image is current.
+This is experimental, not a guarantee of successful boot after every upgrade.
+Without configuration, manually managed owners must continue to re-sign after
+updates, and `visor-update` will ask them to set up the secure updater.
+
 ## Verification scope
 
 The following checks used QEMU, KVM, OVMF and disposable certificates. Only virtual drives and VM firmware stores were used for signing and boot tests.

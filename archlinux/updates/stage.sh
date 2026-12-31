@@ -34,7 +34,7 @@ for path in usr/local/lib/visor etc/systemd/system/visor-live-pacman-keyring.ser
 done
 install -DTm0644 -- "$source_dir/10-kernel.conf" \
     "$root/etc/systemd/system/visor-live-pacman-keyring.service.d/10-kernel.conf"
-for file in live-kernel.py boot-check.py 05-visor-boot.hook 99-visor-secure-boot.hook; do
+for file in live-kernel.py boot-check.py 04-visor-secure-update.hook 05-visor-boot.hook 99-visor-secure-boot.hook; do
     install -DTm0644 -- "$source_dir/$file" "$root/usr/local/lib/visor/$file"
 done
 install -DTm0644 -- "$source_dir/../browser/verify-release.py" \

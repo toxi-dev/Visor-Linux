@@ -46,14 +46,14 @@ fi
 # Check the actual modes in SquashFS. Archiso may change overlay permissions.
 installer=(usr/local/bin/visor-installer usr/local/lib/visor/installer/{install,finalize}.py)
 browser_exec=(usr/bin/cyphra opt/Cyphra/{cyphra,runtime/librewolf,runtime/librewolf-bin})
-extras=(usr/local/bin/{visor-settings,visor-inspect,visor-cyphra-update,visor-secure-boot} usr/local/lib/visor/cyphra_release.py usr/share/visor/{settings/Settings.qml,fastfetch/visor.txt}
+extras=(usr/local/bin/{visor-settings,visor-inspect,visor-cyphra-update,visor-secure-boot,visor-secure-update} usr/local/lib/visor/cyphra_release.py usr/share/visor/{settings/Settings.qml,fastfetch/visor.txt}
     usr/share/wallpapers/{VisorEstuary,VisorLagoon,VisorOrbit}/contents/images/1920x1080.svg
     usr/share/kio/servicemenus/visor-inspect.desktop usr/share/color-schemes/VisorDusk.colors
     etc/sysctl.d/60-visor-protection.conf etc/systemd/coredump.conf.d/60-visor-privacy.conf
     etc/xdg/{klipperrc,baloofilerc} etc/xdg/fastfetch/config.jsonc usr/share/applications/{visor-inspect,visor-settings}.desktop
     usr/local/bin/visor-live-password usr/share/applications/visor-live-password.desktop
     etc/systemd/system/visor-live-pacman-keyring.service.d/10-kernel.conf
-    usr/local/lib/visor/{05-visor-boot.hook,99-visor-secure-boot.hook,boot-check.py,live-kernel.py}
+    usr/local/lib/visor/{04-visor-secure-update.hook,05-visor-boot.hook,99-visor-secure-boot.hook,boot-check.py,live-kernel.py}
     usr/local/bin/visor-guard usr/share/applications/visor-guard.desktop
     usr/share/applications/{org.cyphra.home,org.cyphra.browser,cyphra-public-work}.desktop
     usr/local/lib/visor/installer/Welcome.qml usr/local/lib/visor/Live.qml usr/local/bin/visor-update usr/local/bin/visor-lab usr/local/bin/visor-live
@@ -88,6 +88,7 @@ check_mode etc/xdg/fastfetch/config.jsonc -rw-r--r--
 check_mode usr/local/bin/visor-update -rwxr-xr-x
 check_mode usr/local/bin/visor-cyphra-update -rwxr-xr-x
 check_mode usr/local/bin/visor-secure-boot -rwxr-xr-x
+check_mode usr/local/bin/visor-secure-update -rwxr-xr-x
 check_mode usr/local/lib/visor/cyphra_release.py -rw-r--r--
 check_mode usr/share/applications/visor-update.desktop -rw-r--r--
 check_mode etc/systemd/system/visor-live-pacman-keyring.service -rw-r--r--
@@ -124,7 +125,7 @@ fi
 check_mode usr/local/bin/visor-live-password -rwxr-xr-x
 check_mode usr/share/applications/visor-live-password.desktop -rw-r--r--
 check_mode etc/systemd/system/visor-live-pacman-keyring.service.d/10-kernel.conf -rw-r--r--
-for file in 05-visor-boot.hook 99-visor-secure-boot.hook boot-check.py live-kernel.py; do
+for file in 04-visor-secure-update.hook 05-visor-boot.hook 99-visor-secure-boot.hook boot-check.py live-kernel.py; do
     check_mode usr/local/lib/visor/"$file" -rw-r--r--
 done
 check_mode usr/local/bin/visor-guard -rwxr-xr-x
@@ -148,6 +149,8 @@ compare_file() {
 compare_file usr/local/bin/visor-update updates/visor-update
 compare_file usr/local/bin/visor-cyphra-update updates/visor-cyphra-update
 compare_file usr/local/bin/visor-secure-boot secureboot/visor-secure-boot
+compare_file usr/local/bin/visor-secure-update secureboot/visor-secure-update
+compare_file usr/local/lib/visor/04-visor-secure-update.hook updates/04-visor-secure-update.hook
 compare_file usr/local/lib/visor/99-visor-secure-boot.hook updates/99-visor-secure-boot.hook
 compare_file usr/local/lib/visor/cyphra_release.py browser/verify-release.py
 compare_file usr/local/bin/visor-settings desktop/airootfs/usr/local/bin/visor-settings
@@ -156,7 +159,7 @@ if (( ! usb )); then
     compare_file usr/local/lib/visor/installer/finalize.py installer/target/finalize.py
 fi
 unsquashfs -lln -o "$offset" "$iso" > "$scratch/contents"
-if grep -Eq '/var/lib/visor/secure-boot(/|$)|/etc/pacman[.]d/hooks/(05-visor-boot|99-visor-secure-boot)[.]hook$' "$scratch/contents"; then
+if grep -Eq '/var/lib/visor/secure-boot(/|$)|/etc/pacman[.]d/hooks/(04-visor-secure-update|05-visor-boot|99-visor-secure-boot)[.]hook$' "$scratch/contents"; then
     die 'Installed boot state or active boot hooks in the live filesystem'
 fi
 if grep -Eiq '/[.]ssh/|/[.]aws/|/[.]config/gh/|/private-keys-v1[.]d/|/ssh_host_.*_key$|/[.]bash_history$|/[.]git/config' "$scratch/contents"; then
