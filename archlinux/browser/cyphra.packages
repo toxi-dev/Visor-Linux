@@ -5,3 +5,6 @@ libpulse
 libxcomposite
 libxdamage
 libxrandr
+
+# Verify signed Cyphra release manifests.
+openssl

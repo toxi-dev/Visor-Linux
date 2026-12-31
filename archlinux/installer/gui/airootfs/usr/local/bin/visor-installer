@@ -20,6 +20,8 @@ HOSTNAME = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 DEVICE = re.compile(r"/dev/[a-zA-Z0-9][a-zA-Z0-9._-]*")
 PARTUUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 PARTITION_FIELDS = ("parent", "esp", "partuuid", "esp_partuuid")
+FIRMWARE_REGISTRATION_ERROR = 3
+BOOT_FILE = re.compile(rf"Visor boot file: (EFI/Visor-{PARTUUID.pattern}/grubx64\.efi)")
 
 
 class Cancelled(Exception):
@@ -217,9 +219,24 @@ def write_installation(disk, username, hostname, confirmation, password):
     finally:
         update_progress(reference, "close")
     if result:
+        message = "Installation failed. Visor may have written part of the selected drive."
+        if result == FIRMWARE_REGISTRATION_ERROR and partition_args:
+            match = BOOT_FILE.fullmatch(recent[-1]) if recent else None
+            message = (
+                f'Visor Linux is installed on {disk["path"]}. Do not format again.\n\n'
+                'Setup could not verify the UEFI boot entries. Leave the other boot entries in place. '
+            )
+            if match:
+                message += (
+                    'Record this path before restarting. '
+                    'In the firmware menu, choose Boot from file and open the Visor loader on '
+                    f'the EFI partition ({disk["esp"]}).\n\n{match[1]}'
+                )
+            else:
+                message += f'Check the Visor loader path on {disk["esp"]} before restarting.'
         dialog(
             "--detailederror",
-            "Installation failed. Visor may have written part of the selected drive.",
+            message,
             "\n".join(recent) or f"The disk installer exited with status {result}.",
         )
         return 1

@@ -79,6 +79,7 @@ fi
 cat >> "$profile/profiledef.sh" <<'EOF'
 file_permissions+=(
     ["/usr/local/bin/visor-settings"]="0:0:755"
+    ["/usr/local/bin/visor-cyphra-update"]="0:0:755"
     ["/usr/local/bin/visor-inspect"]="0:0:755"
 )
 EOF

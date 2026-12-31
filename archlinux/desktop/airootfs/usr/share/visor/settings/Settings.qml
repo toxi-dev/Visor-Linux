@@ -16,6 +16,9 @@ ApplicationWindow {
     readonly property color accent: "#%ACCENT%"
     readonly property bool narrow: width < 735
     readonly property bool small: height < 470
+    readonly property string sessionMode: Qt.application.arguments[Qt.application.arguments.length - 2] || ""
+    readonly property bool live: sessionMode === "live-locked" || sessionMode === "live-ready"
+    readonly property bool needsPassword: sessionMode === "live-locked"
     readonly property string firewall: Qt.application.arguments[Qt.application.arguments.length - 1]
     property int page: 0
     readonly property var labels: ["Desktop", "Devices", "Privacy", "Help"]
@@ -39,14 +42,20 @@ ApplicationWindow {
         [
             ["Inspect a download", "Check file type, name and SHA-256 locally", "document-preview", 62],
             ["ThreatIntercept Guard", "Optional antivirus download and monitoring", "security-high", 61],
-            ["Screen locking", "Set a timeout and require a password after sleep", "system-lock-screen", 49],
+            ...(needsPassword ? [] : [
+                ["Screen locking", "Set a timeout and require a password after sleep", "system-lock-screen", 49]
+            ]),
             ["File search", "Choose which locations and file contents to index", "system-search", 50],
-            ["User accounts", "Manage local accounts and passwords", "system-users", 51]
+            live
+                ? ["Live User Password", needsPassword ? "Set a screen unlock password for this session" :
+                   "Change the screen unlock password for this session", "dialog-password", 53]
+                : ["User accounts", "Manage local accounts and passwords", "system-users", 51]
         ],
         [
             ["Visor Guide", "Search offline for setup, shortcuts and troubleshooting", "help-browser", 64],
             ["System information", "View hardware and software with Fastfetch", "computer", 65],
             ["Visor Updates", "Check package mirrors and review upgrades", "system-software-update", 63],
+            ["Cyphra Updates", "Check for a signed browser release", "cyphra", 69],
             ["All System Settings", "Open the full KDE settings application", "preferences-system", 60]
         ]
     ]
@@ -160,7 +169,8 @@ ApplicationWindow {
                            "Choose a device to open its system settings.",
                            "Firewall service  ·  " + (win.firewall === "active" ? "Active" :
                                 win.firewall === "check" ? "Not active" : "Status unavailable") +
-                           ".  Clipboard history is session-only by default.",
+                           ".  Clipboard history is session-only by default." +
+                           (win.needsPassword ? "\nSet Live User Password before locking the screen. The root password cannot unlock Plasma." : ""),
                            "Press Meta+I at any time to open KDE System Settings."][win.page]
                 }
                 GridLayout {

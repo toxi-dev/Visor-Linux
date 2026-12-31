@@ -58,6 +58,8 @@ check_profile() (
     for name in sudo pacman-contrib fakeroot python fastfetch systemsettings; do [[ -v packages[$name] ]]; done
     [[ -x $root/usr/local/bin/visor-live-password && ${file_permissions[/usr/local/bin/visor-live-password]} == 0:0:755 ]]
     [[ -s $root/usr/share/applications/visor-live-password.desktop ]]
+    [[ -f $root/usr/local/lib/visor/cyphra_release.py ]]
+    [[ -x $root/usr/local/bin/visor-cyphra-update && ${file_permissions[/usr/local/bin/visor-cyphra-update]} == 0:0:755 ]]
     for tool in visor-settings visor-inspect; do
         [[ -x $root/usr/local/bin/$tool && ${file_permissions[/usr/local/bin/$tool]} == 0:0:755 ]]
         [[ -s $root/usr/share/applications/$tool.desktop ]]

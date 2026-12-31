@@ -16,12 +16,14 @@ DOCUMENT = {".doc", ".docx", ".gif", ".jpeg", ".jpg", ".mp3", ".mp4",
 
 
 def inspect(path):
-    if not stat.S_ISREG(path.lstat().st_mode):
+    initial = path.lstat()
+    if not stat.S_ISREG(initial.st_mode):
         raise ValueError("Select a regular file. Links, devices and folders are excluded.")
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
     with os.fdopen(fd, "rb") as stream:
         info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode):
+        if (not stat.S_ISREG(info.st_mode) or not os.path.samestat(initial, info)
+                or initial.st_ctime_ns != info.st_ctime_ns):
             raise ValueError("The selection changed. Choose a regular file.")
         prefix = stream.read(4096)
         digest = hashlib.sha256(prefix)

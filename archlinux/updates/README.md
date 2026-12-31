@@ -5,6 +5,8 @@ from a regular user account. Choose the command for the task you want.
 
 | Command | Action |
 | --- | --- |
+| `visor-cyphra-update --check` | Check GitHub for a signed Cyphra update for this edition. |
+| `visor-cyphra-update` | On disk, review and install a browser update separately from Arch packages. |
 | `visor-update --check` | List pending Arch package updates without requesting administrator access. |
 | `visor-update` | Check for updates and offer a full system upgrade. |
 | `visor-update --install tree` | Install a repository package as part of a full system upgrade. Multiple names are accepted. |
@@ -88,8 +90,8 @@ Visor checks for a [trusted package signature policy](https://man.archlinux.org/
 before the preview. Pacman verifies the package signatures during installation.
 The mirror metadata can be unsigned. A version check alone does not verify
 downloaded packages. The updater covers packages from enabled repositories.
-Visor files copied from the ISO and the [bundled Cyphra browser](../browser/README.md)
-need separate releases.
+For the [bundled Cyphra browser](../browser/README.md) use the separate
+browser command. Visor desktop and Setup changes ship in new images.
 
 Run the offline regression tests from the project root with
 `python3 -B -m unittest discover -s archlinux/updates`.

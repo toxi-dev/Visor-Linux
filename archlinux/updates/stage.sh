@@ -13,7 +13,7 @@ esac
 
 root=$(realpath -e -- "$1")
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-for file in usr/local/bin/visor-update usr/share/applications/visor-update.desktop; do
+for file in usr/local/bin/visor-update usr/local/bin/visor-cyphra-update usr/share/applications/visor-update.desktop; do
     target="$root/$file"
     [[ $(realpath -m -- "$target") == "$target" ]] || {
         printf 'Unexpected link in update path: %s\n' "$target" >&2
@@ -37,3 +37,5 @@ install -DTm0644 -- "$source_dir/10-kernel.conf" \
 for file in live-kernel.py boot-check.py 05-visor-boot.hook; do
     install -DTm0644 -- "$source_dir/$file" "$root/usr/local/lib/visor/$file"
 done
+install -DTm0644 -- "$source_dir/../browser/verify-release.py" \
+    "$root/usr/local/lib/visor/cyphra_release.py"

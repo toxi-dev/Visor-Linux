@@ -41,6 +41,10 @@ class InstallError(Exception):
     """An eligibility check or an installation step failed."""
 
 
+class FirmwareRegistrationError(InstallError):
+    """System and loader written, but the firmware entries could not be verified."""
+
+
 def require(condition, message):
     if not condition:
         raise InstallError(message)
@@ -333,26 +337,43 @@ def require_blank_partition(parent, root, esp):
         require(not result['signatures'], 'The selected partition already contains a recognized signature.')
 
 
-def firmware_order():
-    output = command('efibootmgr', capture=True).decode(errors='replace')
+def firmware_snapshot():
+    """Keep inactive and unordered entries too. BootOrder alone cannot identify loaders."""
+    output = command('efibootmgr', '-v', capture=True).decode('utf-8', errors='surrogateescape')
     order = re.search(r'^BootOrder: ([0-9A-Fa-f]{4}(?:,[0-9A-Fa-f]{4})*)$', output, re.M)
     require(order, 'UEFI boot entries are unavailable. Boot the USB in UEFI mode with writable variables.')
-    return order[1].upper(), output
+    entries = {}
+    for match in re.finditer(r'^Boot([0-9A-Fa-f]{4})(.*(?:\n[ \t]+(?:dp|data):.*)*)$', output, re.M):
+        number = match[1].upper()
+        require(number not in entries, 'Firmware returned duplicate UEFI boot numbers.')
+        entries[number] = match[2]
+    require(entries, 'Could not read the UEFI boot entries.')
+    return order[1].upper(), entries
 
 
-def register_entry(parent, index, directory, root_uuid, order):
+def register_entry(parent, index, esp_partuuid, directory, root_uuid, before):
     """Append Visor after existing firmware entries. Never replace another OS's loader."""
+    order, original = before
     label = 'Visor Linux ' + root_uuid[:8]
-    require(firmware_order()[0] == order, 'UEFI boot order changed during installation.')
+    loader = f'\\EFI\\{directory}\\grubx64.efi'
+    require(firmware_snapshot() == before, 'UEFI boot entries changed during installation.')
+    require(not any(re.match(r'\*?[ \t]+' + re.escape(label) + r'(?=\s|$)', entry)
+                    for entry in original.values()), 'The Visor boot label is already in use.')
     command('efibootmgr', '--create-only', '--disk', parent['path'], '--part', str(index),
-            '--label', label, '--loader', f'\\EFI\\{directory}\\grubx64.efi')
-    current, entries = firmware_order()
-    matches = re.findall(r'^Boot([0-9A-Fa-f]{4})\*?\s+' + re.escape(label) + r'(?=\s|$)', entries, re.M)
-    require(current == order and len(matches) == 1 and matches[0].upper() not in order.split(','),
-            f'Could not identify the new UEFI entry. Select EFI/{directory}/grubx64.efi in firmware.')
-    new_order = order + ',' + matches[0].upper()
+            '--label', label, '--loader', loader)
+    current, entries = firmware_snapshot()
+    added = entries.keys() - original.keys()
+    require(current == order and len(added) == 1 and original.items() <= entries.items(),
+            'Firmware did not preserve the previous UEFI boot entries.')
+    number, = added
+    # Match the actual active HD()/File() device path, not just a friendly label.
+    expected = (rf'\*[ \t]+{re.escape(label)}[ \t]+HD\({index},GPT,{esp_partuuid},'
+                rf'(?:0x)?[0-9a-f]+,(?:0x)?[0-9a-f]+\)/File\({re.escape(loader)}\)')
+    require(number not in order.split(',') and re.fullmatch(expected, entries[number].split('\n', 1)[0], re.I),
+            'The new UEFI entry is inactive or points to the wrong loader.')
+    new_order = order + ',' + number
     command('efibootmgr', '--bootorder', new_order)
-    require(firmware_order()[0] == new_order, 'Firmware did not retain the Visor boot entry.')
+    require(firmware_snapshot() == (new_order, entries), 'Firmware did not retain the expected UEFI entries.')
 
 
 def build_loader(work, root_uuid):
@@ -387,7 +408,7 @@ def install_partition(args, kernel, password):
     # Keep an immutable comparison of the layout, not a mutable lsblk device name.
     require_blank_partition(parent, root, esp)
     require(os.access('/sys/firmware/efi/efivars', os.W_OK), 'UEFI variables are read-only.')
-    order, _ = firmware_order()
+    before = firmware_snapshot()
     root_uuid = str(uuid.uuid4())
     directory = 'Visor-' + root_uuid
     with staging() as work:
@@ -431,12 +452,12 @@ def install_partition(args, kernel, password):
                 dest.flush()
                 os.fsync(dest.fileno())
         try:
-            register_entry(parent, esp_index, directory, root_uuid, order)
+            register_entry(parent, esp_index, esp['partuuid'], directory, root_uuid, before)
         except (InstallError, OSError, subprocess.CalledProcessError) as error:
-            raise InstallError(
-                f'Visor is installed, but firmware registration failed. Do not format again. '
-                f'Use the UEFI boot-from-file menu to open EFI/{directory}/grubx64.efi '
-                f'on {esp["path"]}.') from error
+            raise FirmwareRegistrationError(
+                f'Visor is installed, but Setup could not verify the UEFI boot entries. '
+                f'Do not format again. In the UEFI boot-from-file menu, select {esp["path"]}.\n'
+                f'Visor boot file: EFI/{directory}/grubx64.efi') from error
     progress('Installation complete. Select Visor Linux in the UEFI boot menu.')
 
 
@@ -583,6 +604,9 @@ if __name__ == '__main__':
     signal.signal(signal.SIGINT, interrupted)
     try:
         main()
+    except FirmwareRegistrationError as error:
+        print(f'Visor installer: {error}', file=sys.stderr)
+        sys.exit(3)  # Separate post-install recovery from an incomplete installation.
     except InstallError as error:
         sys.exit(f'Visor installer: {error}')
     except subprocess.CalledProcessError as error:

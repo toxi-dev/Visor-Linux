@@ -1,0 +1,206 @@
+#!/usr/bin/python3 -I
+"""Check for a signed Cyphra Linux release. Only the offline apply step uses sudo."""
+import argparse
+import ctypes
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+sys.path.insert(0, "/usr/local/lib/visor")
+from cyphra_release import TRUSTED_EDITIONS, signed_asset, version_code
+
+APP = Path("/opt/Cyphra")
+LIVE = Path("/run/archiso/airootfs")
+UPDATER = "/usr/local/bin/visor-cyphra-update"
+MIB = 1024**2
+
+
+def installed(path):
+    info = json.loads((path / "cyphra.json").read_bytes())
+    edition = {"home": "Home", "public": "Public"}[info["edition"]]
+    if info["name"] != "Cyphra" or info["repository"] != TRUSTED_EDITIONS[edition][0]:
+        raise ValueError("unrecognized Cyphra installation")
+    version_code(info["version"])
+    return edition, info["version"]
+
+
+def fetch(url, maximum, output):
+    subprocess.run(["/usr/bin/curl", "-q", "--fail", "--location", "--proto", "=https",
+                    "--silent", "--show-error", "--connect-timeout", "15", "--max-time", "600",
+                    "--max-filesize", str(maximum), url], stdin=subprocess.DEVNULL, stdout=output,
+                   check=True)
+    output.seek(0)
+
+
+def copy_checked(source, dest, asset):
+    remaining = asset["size"]
+    digest = hashlib.sha256()
+    while remaining:
+        block = source.read(min(remaining, MIB))
+        if not block:
+            raise ValueError("incomplete Cyphra archive")
+        digest.update(block)
+        dest.write(block)
+        remaining -= len(block)
+    if source.read(1) or digest.hexdigest() != asset["sha256"]:
+        raise ValueError("Cyphra archive checksum or length mismatch")
+
+
+def verify_tree(directory, version):
+    # Refuse to discard unknown files or local edits in a system installation.
+    manifest = ".cyphra-install-manifest"
+    lines = (directory / manifest).read_text().splitlines()
+    if lines[:2] != ["Cyphra manifest 1", f"version={version}"]:
+        raise ValueError("unexpected installed file manifest")
+    expected = {line[65:]: line[:64] for line in lines[2:]}
+    for file in directory.rglob("*"):
+        attrs = file.lstat()
+        if attrs.st_uid or attrs.st_mode & 0o6022 or file.is_symlink():
+            raise ValueError("unsafe owner, permissions or link in Cyphra")
+        name = file.relative_to(directory).as_posix()
+        if file.is_dir() or name == manifest:
+            continue
+        if not stat.S_ISREG(attrs.st_mode) or name not in expected:
+            raise ValueError("extra files in /opt/Cyphra. Review the installation before updating")
+        with file.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != expected.pop(name):
+                raise ValueError("local changes in Cyphra. Update stopped")
+    if expected:
+        raise ValueError("missing Cyphra installation files")
+    for item in ("cyphra", "runtime/librewolf", "runtime/librewolf-bin"):
+        if not (directory / item).is_file() or not os.access(directory / item, os.X_OK):
+            raise ValueError("missing browser executable")
+
+
+def require_closed():
+    for process in Path("/proc").glob("[0-9]*/exe"):
+        try:
+            if APP in process.readlink().parents:
+                raise ValueError("close every Cyphra window and retry")
+        except OSError:
+            continue
+
+
+def unpack(archive, work):
+    total = 0
+    with tarfile.open(archive, "r:gz") as bundle:
+        for index, member in enumerate(bundle):
+            path = Path(member.name)
+            total += member.size
+            if (not path.parts or path.parts[0] != "Cyphra" or ".." in path.parts
+                    or not (member.isdir() or member.isreg()) or member.issparse()
+                    or member.size < 0 or index >= 50000 or total > 2048 * MIB):
+                raise ValueError("unsupported Cyphra archive layout")
+            out = work / path
+            if member.isdir():
+                out.mkdir(parents=True, exist_ok=True)
+            else:
+                out.parent.mkdir(parents=True, exist_ok=True)
+                with bundle.extractfile(member) as src, out.open("xb") as dest:
+                    shutil.copyfileobj(src, dest, MIB)
+                out.chmod(0o755 if member.mode & 0o111 else 0o644)
+    return work / "Cyphra"
+
+
+def apply(stream):
+    if LIVE.is_dir() or os.geteuid() != 0:
+        raise ValueError("installation requires an installed system and administrator approval")
+    os.umask(0o022)
+    for path in (APP.parent, APP):
+        attrs = path.lstat()
+        if not stat.S_ISDIR(attrs.st_mode) or attrs.st_uid or attrs.st_mode & 0o022:
+            raise ValueError("expected a root-owned system installation")
+    # Lock the stable parent, not the directory that will be exchanged.
+    lock = os.open(APP.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        edition, current = installed(APP)
+        size = int.from_bytes(stream.read(4), "big")
+        if not 0 < size <= 65536:
+            raise ValueError("invalid manifest length")
+        version, asset = signed_asset(edition, stream.read(size))
+        if version_code(version) <= version_code(current):
+            raise ValueError("refusing to reinstall or downgrade Cyphra")
+        require_closed()
+        if shutil.disk_usage(APP.parent).free < asset["size"] + 1024 * MIB:
+            raise ValueError("free more space on the system drive first")
+        with tempfile.TemporaryDirectory(dir=APP.parent, prefix=".visor-cyphra-") as folder:
+            work = Path(folder)
+            archive = work / "release.tar.gz"
+            with archive.open("xb") as output:
+                copy_checked(stream, output, asset)
+            fresh = unpack(archive, work)
+            if installed(fresh) != (edition, version):
+                raise ValueError("browser metadata does not match the signed release")
+            verify_tree(fresh, version)
+            verify_tree(APP, current)
+            require_closed()
+            # RENAME_EXCHANGE keeps the original in the staging area until the swap succeeds.
+            exchange = ctypes.CDLL(None, use_errno=True).renameat2
+            if exchange(-100, os.fsencode(fresh), -100, os.fsencode(APP), 2):
+                raise OSError(ctypes.get_errno(), "atomic directory exchange failed")
+            os.fsync(lock)
+        print(f"Installed Cyphra {edition} {version}. Your browser profile is unchanged.")
+
+    finally:
+        os.close(lock)
+
+def review(check):
+    if os.geteuid() == 0:
+        raise ValueError("run visor-cyphra-update as your desktop user")
+    if LIVE.is_dir() and "systemd.mask=NetworkManager.service" in Path("/proc/cmdline").read_text().split():
+        raise ValueError("offline boot selected")
+    edition, current = installed(APP)
+    print(f"Cyphra {edition} {current} installed. Checking GitHub for a signed release…", flush=True)
+    url = f"https://github.com/{TRUSTED_EDITIONS[edition][0]}/releases"
+    with tempfile.TemporaryFile() as metadata:
+        fetch(url + "/latest/download/cyphra-update.json", 65536, metadata)
+        manifest = metadata.read(65537)
+    version, asset = signed_asset(edition, manifest)
+    if version_code(version) <= version_code(current):
+        print("No newer signed release found.")
+        return
+    print(f"Available version {version} · {asset['size'] / MIB:.1f} MiB")
+    if LIVE.is_dir():
+        print("Live session. Boot newer media for an updated browser.")
+        return
+    if check:
+        return
+    require_closed()
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        raise ValueError("open an interactive terminal to approve installation")
+    if input("Close Cyphra. Download, verify and install for all users? [y/N] ").strip().lower() not in ("y", "yes"):
+        print("Cancelled.")
+        return
+    print("Downloading the browser…", flush=True)
+    with tempfile.TemporaryFile() as archive, tempfile.TemporaryFile() as request:
+        fetch(f"{url}/download/v{version}/{asset['name']}", asset["size"], archive)
+        request.write(len(manifest).to_bytes(4, "big") + manifest)
+        copy_checked(archive, request, asset)
+        request.seek(0)
+        print("Verified. Administrator approval is required to update /opt/Cyphra.", flush=True)
+        subprocess.run(["/usr/bin/sudo", "--", UPDATER, "--apply"], stdin=request, check=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="check only")
+    mode.add_argument("--apply", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    try:
+        if args.apply:
+            apply(sys.stdin.buffer)
+        else:
+            review(args.check)
+    except (OSError, EOFError, ValueError, KeyError, TypeError, tarfile.TarError,
+            subprocess.SubprocessError) as error:
+        sys.exit(f"Cyphra update stopped. {error}")

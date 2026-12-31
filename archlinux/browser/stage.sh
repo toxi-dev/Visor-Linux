@@ -12,17 +12,17 @@ source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 edition=${3-public}
 case "$edition" in
     home)
-        version=0.9.2
+        version=0.9.3
         asset=Cyphra-Home-$version-linux-x64.tar.gz
         release=https://github.com/toxi-dev/Cyphra-Home/releases/download/v$version
-        digest=08ea005e3a717eb64b0e1743828d767f9dec415c630e60dae9aaadb55b2bc58b
+        digest=a08e2e0b1b888a21f20a73b4e993e4d08b9881438c154719a3471ccf92692a1b
         desktop=org.cyphra.home.desktop
         ;;
     public)
-        version=0.9.2
+        version=0.9.3
         asset=Cyphra-Public-$version-linux-x64.tar.gz
         release=https://github.com/toxi-dev/Cyphra/releases/download/v$version
-        digest=ebf0f4a01c123864951fc72b0f94d083d27b0591e9f36b04caa8f69ae05a923c
+        digest=e285421849a81734eaae6fc36d1d6154c3861f918c236dadd645535484fb467e
         desktop=org.cyphra.browser.desktop
         ;;
     *) printf 'Unknown Cyphra edition: %s\n' "$edition" >&2; exit 2 ;;

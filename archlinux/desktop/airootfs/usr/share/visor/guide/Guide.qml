@@ -70,6 +70,7 @@ ApplicationWindow {
                     ? ["Add a package for this session", "In Visor Live, choose Set root password and follow the console prompts. Then choose Install software. Use the same password for sudo. Check space first, as upgrades can fill RAM."]
                     : ["Install software", "In Konsole, run visor-update --install tree to upgrade and add the tree package. Substitute the package you need. On an installed system, enter your own password for sudo."],
                 ["ThreatIntercept Guard · optional", "Open ThreatIntercept Guard in Applications for an optional antivirus scanner. Review the download before installing it for your account. Live installs disappear at restart. A clean scan cannot guarantee safety."],
+                ["Update Cyphra", "In Visor Settings, choose Help → Cyphra Updates. Close all browser windows before installing. Live sessions can check for updates. Boot newer media to update a live browser."],
                 usesPublic
                     ? ["Cyphra Public", "Right-click the browser on the panel to choose Personal or Work. Visor Updates does not update the bundled browser. Use a current browser for sensitive activity."]
                     : ["Cyphra Home", "Web links open in Cyphra Home. Right-click the panel icon for a private window. Browser releases are separate from Arch package updates. Use a current browser for sensitive activity."],

@@ -118,3 +118,31 @@ class TargetTests(unittest.TestCase):
                 else:
                     self.assertNotIn("--partuuid", args)
                     self.assertNotIn("--esp-partuuid", args)
+
+    def test_registration_failure_shows_loader_without_opening_details(self):
+        loader = "EFI/Visor-adffbafa-abcd-6789-9341-128934790717/grubx64.efi"
+        process = self.spawn.return_value.__enter__.return_value
+        process.wait.return_value = 3
+        process.stdout = [b"testphrase\n", f"Visor boot file: {loader}\n".encode()]
+        with patch.object(self.app, "dialog", side_effect=["org.kde.kdialog-123 /ProgressDialog", ""]) as dialog:
+            result = self.app.write_installation(PART, "tester", "visor", "FORMAT " + PART["path"], "testphrase")
+        self.assertEqual(result, 1)
+        self.spawn.assert_called_once()
+        kind, message, details = dialog.call_args.args
+        self.assertEqual(kind, "--detailederror")
+        for phrase in ("is installed", "Do not format again", "Boot from file", PART["path"], PART["esp"], loader):
+            self.assertIn(phrase, message)
+        self.assertNotIn("Installation failed", message)
+        self.assertNotIn("testphrase", message + details)
+
+    def test_unrelated_failure_cannot_suggest_booting_an_unverified_file(self):
+        loader = "EFI/Visor-adffbafa-abcd-6789-9341-128934790717/grubx64.efi"
+        for disk, code, path in ((PART, 1, loader), (DISK, 3, loader), (PART, 3, "EFI/other.efi")):
+            with self.subTest(disk=disk, code=code, path=path), \
+                    patch.object(self.app, "dialog", side_effect=["org.kde.kdialog-123 /ProgressDialog", ""]) as dialog:
+                process = self.spawn.return_value.__enter__.return_value
+                process.wait.return_value = code
+                process.stdout = [f"Visor boot file: {path}\n".encode()]
+                confirmation, _ = self.app.confirmation_prompt(disk)
+                self.assertEqual(self.app.write_installation(disk, "tester", "visor", confirmation, "testphrase"), 1)
+                self.assertNotIn("Boot from file", dialog.call_args.args[1])

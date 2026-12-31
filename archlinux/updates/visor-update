@@ -105,7 +105,7 @@ def update(args):
         print("Live session · Package changes disappear on restart. The ISO stays unchanged.")
         print("The running kernel stays active. Boot a newer ISO to use a newer live kernel.")
     if CYPHRA.is_file():
-        print("The bundled Cyphra browser requires a separate update.")
+        print("For Cyphra, run visor-cyphra-update or use Visor Settings → Help → Cyphra Updates.")
     if live and "systemd.mask=NetworkManager.service" in CMDLINE.read_text().split():
         raise UpdateError("Offline boot selected. Restart with the regular live option to use package mirrors.")
 

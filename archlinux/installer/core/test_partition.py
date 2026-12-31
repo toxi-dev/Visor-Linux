@@ -64,6 +64,12 @@ class PartitionTests(unittest.TestCase):
         names = {node["path"]: node["maj:min"] for node in (self.disk, self.esp, self.root)}
         self.signatures = []
         self.order = "0002,0001"
+        self.previous = ("Boot0002* Windows Boot Manager\tHD(5,GPT," + EFI_ID +
+                         ",0x1000,0x200000)/File(\\EFI\\Microsoft\\Boot\\bootmgfw.efi)0000424f\n"
+                         "      dp: 04 01 2a 00\n    data: 00 00 42 4f\n"
+                         "Boot0001* Limine\tHD(5,GPT," + EFI_ID +
+                         ",0x1000,0x200000)/File(\\EFI\\limine\\limine_x64.efi)\n"
+                         "Boot0009  Older Linux\tVenHw(...)\n")
         self.extra_entry = ""
         self.existing = self.work / "efi/EFI/BOOT/BOOTX64.EFI"
         self.enterContext(patch.object(install.subprocess, "run", side_effect=AssertionError("real command")))
@@ -104,13 +110,16 @@ class PartitionTests(unittest.TestCase):
         elif tool == "blkid":
             return FS_ID.encode()
         elif tool == "efibootmgr":
-            if not args:
-                return f"BootOrder: {self.order}\nBoot0002* Windows\nBoot0001* Linux\n{self.extra_entry}".encode()
+            if args == ("-v",):
+                return f"BootOrder: {self.order}\n{self.previous}{self.extra_entry}".encode()
             if args[0] == "--create-only":
                 self.assertEqual(args[args.index("--part") + 1], "5")
                 self.assertEqual(args[args.index("--disk") + 1], self.disk["path"])
                 self.assertEqual(args[args.index("--loader") + 1], f"\\EFI\\Visor-{FS_ID}\\grubx64.efi")
-                self.extra_entry += "Boot000A* " + args[args.index("--label") + 1] + "\tHD(...)\n"
+                label = args[args.index("--label") + 1]
+                loader = args[args.index("--loader") + 1]
+                self.extra_entry += (f"Boot000A* {label}\tHD(5,GPT,{EFI_ID.upper()},0x1000,0x200000)"
+                                     f"/File({loader})\n      dp: 04 01 2a 00\n")
             else:
                 self.assertEqual(args, ("--bootorder", "0002,0001,000A"))
                 self.order = args[1]
@@ -238,12 +247,68 @@ class PartitionTests(unittest.TestCase):
         self.assertEqual(self.existing.read_bytes(), b"original bootloader")
         self.assertEqual(self.order, "0002,0001")
 
+    def register(self, before):
+        install.register_entry(self.disk, 5, EFI_ID, f"Visor-{FS_ID}", FS_ID, before)
+
     def test_boot_order_change_or_ambiguous_loader_stops_registration(self):
-        for order, entry in (("0001,0002", ""), (self.order, "Boot000B* Visor Linux adffbafa\tHD(...)\n")):
-            self.extra_entry = entry
-            with self.subTest(order=order), self.assertRaises(install.InstallError):
-                install.register_entry(self.disk, 5, f"Visor-{FS_ID}", FS_ID, order)
-            self.assertEqual(self.order, "0002,0001")
+        before = install.firmware_snapshot()
+        with self.assertRaises(install.InstallError):
+            self.register(("0001,0002", before[1]))
+        self.extra_entry = "Boot000B* Visor Linux adffbafa\tHD(...)\n"
+        with self.assertRaisesRegex(install.InstallError, "label"):
+            self.register(install.firmware_snapshot())
+        self.assertTrue(all(c.args == ("efibootmgr", "-v") for c in install.command.call_args_list))
+
+    def test_new_entry_must_be_active_and_point_to_selected_esp_and_loader(self):
+        for find, replace in (("000A*", "000A "), ("HD(5,", "HD(3,"), (EFI_ID.upper(), ROOT_ID),
+                              ("grubx64.efi", "other.efi"), ("HD(", "VenHw("),
+                              ("000A*", "000A* Visor Linux adffbafa\tVenHw(...)\nBoot000B*")):
+            with self.subTest(find=find, replace=replace):
+                self.extra_entry = ""
+                before = install.firmware_snapshot()
+
+                def change_entry(*args, **kwargs):
+                    result = self.command(*args, **kwargs)
+                    if args[1] == "--create-only":
+                        self.extra_entry = self.extra_entry.replace(find, replace)
+                    return result
+
+                with patch.object(install, "command", side_effect=change_entry), \
+                        self.assertRaises(install.InstallError):
+                    self.register(before)
+                self.assertEqual(self.order, "0002,0001")
+
+    def test_changes_to_previous_entries_stop_before_setting_order(self):
+        previous = self.previous
+        for change in (previous.replace("limine_x64.efi", "missing.efi"),
+                       previous.replace("data: 00", "data: 01"),
+                       previous.split("Boot0009")[0]):
+            with self.subTest(change=change):
+                self.previous, self.extra_entry = previous, ""
+                before = install.firmware_snapshot()
+
+                def change_previous(*args, **kwargs):
+                    result = self.command(*args, **kwargs)
+                    if args[1] == "--create-only":
+                        self.previous = change
+                    return result
+
+                with patch.object(install, "command", side_effect=change_previous), \
+                        self.assertRaisesRegex(install.InstallError, "preserve"):
+                    self.register(before)
+                self.assertEqual(self.order, "0002,0001")
+
+    def test_rechecks_previous_loaders_after_setting_order(self):
+        def drop_limine(*args, **kwargs):
+            result = self.command(*args, **kwargs)
+            if args[:2] == ("efibootmgr", "--bootorder"):
+                self.previous = self.previous.replace("limine_x64.efi", "missing.efi")
+            return result
+
+        with patch.object(install, "command", side_effect=drop_limine), \
+                self.assertRaisesRegex(install.InstallError, "Do not format again"):
+            self.install()
+        self.assertEqual(self.order, "0002,0001,000A")
 
     def test_shared_efi_boot_on_root_without_bootctl_or_esp_fstab(self):
         boot = self.work / "boot"

@@ -46,7 +46,7 @@ fi
 # Check the actual modes in SquashFS. Archiso may change overlay permissions.
 installer=(usr/local/bin/visor-installer usr/local/lib/visor/installer/{install,finalize}.py)
 browser_exec=(usr/bin/cyphra opt/Cyphra/{cyphra,runtime/librewolf,runtime/librewolf-bin})
-extras=(usr/local/bin/{visor-settings,visor-inspect} usr/share/visor/{settings/Settings.qml,fastfetch/visor.txt}
+extras=(usr/local/bin/{visor-settings,visor-inspect,visor-cyphra-update} usr/local/lib/visor/cyphra_release.py usr/share/visor/{settings/Settings.qml,fastfetch/visor.txt}
     usr/share/wallpapers/{VisorEstuary,VisorLagoon,VisorOrbit}/contents/images/1920x1080.svg
     usr/share/kio/servicemenus/visor-inspect.desktop usr/share/color-schemes/VisorDusk.colors
     etc/sysctl.d/60-visor-protection.conf etc/systemd/coredump.conf.d/60-visor-privacy.conf
@@ -86,6 +86,8 @@ done
 check_mode usr/share/visor/settings/Settings.qml -rw-r--r--
 check_mode etc/xdg/fastfetch/config.jsonc -rw-r--r--
 check_mode usr/local/bin/visor-update -rwxr-xr-x
+check_mode usr/local/bin/visor-cyphra-update -rwxr-xr-x
+check_mode usr/local/lib/visor/cyphra_release.py -rw-r--r--
 check_mode usr/share/applications/visor-update.desktop -rw-r--r--
 check_mode etc/systemd/system/visor-live-pacman-keyring.service -rw-r--r--
 if (( lab )); then
@@ -134,6 +136,32 @@ for scheme in http https; do
     read_image etc/xdg/mimeapps.list | grep -Fx "x-scheme-handler/$scheme=$browser_desktop;"
 done
 read_image opt/Cyphra/cyphra.json | grep -Fq "\"edition\": \"$browser\"" || die 'Wrong Cyphra build'
+# Inspect the final filesystem, including files installed by dependencies.
+read_image opt/Cyphra/cyphra.json | grep -Fq '"version": "0.9.3"' || die 'Wrong Cyphra version'
+compare_file() {
+    local actual expected
+    actual=$(read_image "$1" | sha256sum)
+    expected=$(sha256sum < "$src/$2")
+    [[ $actual == "$expected" ]] || die "Image disagrees with source: $1"
+}
+compare_file usr/local/bin/visor-cyphra-update updates/visor-cyphra-update
+compare_file usr/local/lib/visor/cyphra_release.py browser/verify-release.py
+compare_file usr/local/bin/visor-settings desktop/airootfs/usr/local/bin/visor-settings
+if (( ! usb )); then
+    compare_file usr/local/lib/visor/installer/install.py installer/core/install.py
+fi
+unsquashfs -lln -o "$offset" "$iso" > "$scratch/contents"
+if grep -Eiq '/[.]ssh/|/[.]aws/|/[.]config/gh/|/private-keys-v1[.]d/|/ssh_host_.*_key$|/[.]bash_history$|/[.]git/config' "$scratch/contents"; then
+    die 'Unexpected local state in the final filesystem'
+fi
+# Check the payload without keeping an unpacked second copy or printing matches.
+if unsquashfs -no-progress -pf /dev/stdout -o "$offset" "$iso" |
+    grep -aiE 'v[e]il[ _.-]?os([^a-zA-Z]|$)' > /dev/null; then
+    die 'Old branding in the final filesystem'
+else
+    status=("${PIPESTATUS[@]}")
+    [[ ${status[0]} == 0 && ${status[1]} == 1 ]] || die 'Unable to inspect image contents'
+fi
 if (( security )); then
     work_entry=$(read_image usr/share/applications/cyphra-public-work.desktop)
     [[ $work_entry == "$(<"$src/browser/cyphra-public-work.desktop")" ]] || die 'Wrong Cyphra Work entry'

@@ -51,6 +51,21 @@ class InspectionTests(unittest.TestCase):
             with self.subTest(path=file), self.assertRaises(ValueError):
                 inspector.inspect(file)
 
+    def test_rejects_replacement_between_stat_and_open(self):
+        sample = self.directory / "selected.txt"
+        sample.write_text("original")
+        replacement = self.directory / "new.txt"
+        replacement.write_text("replacement")
+        real_open = inspector.os.open
+
+        def replace_and_open(path, flags):
+            replacement.replace(path)
+            return real_open(path, flags)
+
+        with patch.object(inspector.os, "open", side_effect=replace_and_open):
+            with self.assertRaisesRegex(ValueError, "selection changed"):
+                inspector.inspect(sample)
+
     def test_escapes_rich_text(self):
         sample = self.directory / "<b>image</b>".replace("/", "_")
         sample.write_text("test")
@@ -63,10 +78,44 @@ class InspectionTests(unittest.TestCase):
 
 class SettingsTests(unittest.TestCase):
     def test_fixed_actions(self):
-        self.assertEqual(set(settings.ACTIONS), set(range(40, 53)) | set(range(60, 69)) | set(range(70, 74)))
+        self.assertEqual(set(settings.ACTIONS), set(range(40, 54)) | set(range(60, 70)) | set(range(70, 74)))
         for args in settings.ACTIONS.values():
             self.assertTrue(args[0].startswith("/usr/"))
             self.assertNotIn(Path(args[0]).name, ["sudo", "pkexec", "sh", "bash"])
+
+    def test_installed_session_skips_live_password_query(self):
+        with patch.object(settings.os.path, "isfile", return_value=False), \
+                patch.object(settings.subprocess, "check_output") as query:
+            self.assertEqual(settings.session_mode(), "installed")
+            query.assert_not_called()
+
+    def test_live_requires_confirmed_desktop_password(self):
+        with patch.object(settings.os.path, "isfile", return_value=True), \
+                patch.object(settings.subprocess, "check_output") as query:
+            for status in (b"liveuser L", b"liveuser NP", b"root P", b""):
+                query.return_value = status
+                self.assertEqual(settings.session_mode(), "live-locked")
+            query.return_value = b"liveuser P 2026-01-01"
+            self.assertEqual(settings.session_mode(), "live-ready")
+            query.side_effect = OSError()
+            self.assertEqual(settings.session_mode(), "live-locked")
+
+    def test_password_and_lock_actions_follow_session(self):
+        for mode, requested, expected in (
+                ("live-locked", 49, 53), ("live-locked", 51, 53),
+                ("live-ready", 49, 49), ("live-ready", 51, 53),
+                ("installed", 49, 49), ("installed", 51, 51)):
+            with self.subTest(mode=mode, action=requested), \
+                    patch.object(settings.os, "geteuid", return_value=1000), \
+                    patch.object(settings.sys, "argv", ["visor-settings"]), \
+                    patch.object(settings, "session_mode", return_value=mode), \
+                    patch.object(settings, "firewall", return_value="active"), \
+                    patch.object(settings.subprocess, "run") as qml, \
+                    patch.object(settings.subprocess, "Popen") as start:
+                qml.return_value.returncode = requested
+                self.assertEqual(settings.main(), 0)
+                self.assertEqual(qml.call_args.args[0][-2:], [mode, "active"])
+                self.assertEqual(start.call_args.args[0], settings.ACTIONS[expected])
 
     def test_unexpected_exit_cannot_dispatch(self):
         with patch.object(settings.os, "geteuid", return_value=1000), \

@@ -8,9 +8,8 @@ import json
 from pathlib import Path
 import re
 
-from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec, utils
+import subprocess
+import tempfile
 
 
 # Pin each edition's public signing key independently of the release archive.
@@ -33,34 +32,64 @@ def decode(value):
     return base64.b64decode(value + "=" * (-len(value) % 4), altchars=b"-_", validate=True)
 
 
-def verify(archive):
-    match = re.fullmatch(r"Cyphra-(Home|Public)-([0-9]+\.[0-9]+\.[0-9]+)-linux-x64\.tar\.gz", archive.name)
-    if not match:
-        raise ValueError("unexpected archive name or edition")
-    edition, version = match.groups()
+def version_code(value):
+    if not isinstance(value, str) or not re.fullmatch(r"(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5})){2}", value):
+        raise ValueError("unexpected browser version")
+    return tuple(map(int, value.split(".")))
+
+
+def der_integer(part):
+    # The manifest uses fixed-width unsigned integers. OpenSSL expects ASN.1 INTEGER.
+    data = part.lstrip(b"\0") or b"\0"
+    if data[0] >= 128:
+        data = b"\0" + data
+    return bytes([2, len(data)]) + data
+
+
+def signed_asset(edition, envelope):
     repository, key_id, spki = TRUSTED_EDITIONS[edition]
-    key = serialization.load_der_public_key(base64.b64decode(spki, validate=True))
-    manifest = json.loads(archive.with_name("cyphra-update.json").read_bytes())
+    if len(envelope) > 65536:
+        raise ValueError("oversized release manifest")
+    manifest = json.loads(envelope)
     if manifest["keyId"] != key_id or manifest["algorithm"] != "ECDSA-P256-SHA256":
         raise ValueError("unexpected signing key or algorithm")
     payload = decode(manifest["payload"])
     signature = decode(manifest["signature"])
     if len(signature) != 64:
-        raise InvalidSignature
-    # Upstream supplies raw r || s. The library accepts a DER signature.
-    r, s = (int.from_bytes(part, "big") for part in (signature[:32], signature[32:]))
-    key.verify(utils.encode_dss_signature(r, s), payload, ec.ECDSA(hashes.SHA256()))
-
+        raise ValueError("invalid signature length")
+    parts = der_integer(signature[:32]) + der_integer(signature[32:])
+    with tempfile.TemporaryDirectory(dir="/tmp") as work:
+        key, sig = Path(work) / "key", Path(work) / "signature"
+        key.write_bytes(base64.b64decode(spki, validate=True))
+        sig.write_bytes(bytes([48, len(parts)]) + parts)
+        check = subprocess.run(
+            ["/usr/bin/openssl", "dgst", "-sha256", "-keyform", "DER", "-verify", key, "-signature", sig],
+            input=payload, capture_output=True, timeout=10, env={"PATH": "/usr/bin"})
+        if check.returncode:
+            raise ValueError("invalid Cyphra release signature")
     release = json.loads(payload)
     if release["schema"] != 1 or release["repository"] != repository:
         raise ValueError("unexpected manifest schema or repository")
-    if release["version"] != version or release["tag"] != f"v{version}":
-        raise ValueError("unexpected version or release tag")
+    version = release["version"]
+    version_code(version)
+    if release["tag"] != f"v{version}":
+        raise ValueError("unexpected release tag")
     asset = release["assets"]["linux-x64"]
-    if archive.name != asset["name"]:
+    if (asset["name"] != f"Cyphra-{edition}-{version}-linux-x64.tar.gz"
+            or type(asset["size"]) is not int or not 0 < asset["size"] <= 512 * 1024**2
+            or not re.fullmatch("[0-9a-f]{64}", asset["sha256"])):
+        raise ValueError("unexpected Linux release asset")
+    return version, asset
+
+
+def verify(archive):
+    match = re.fullmatch(r"Cyphra-(Home|Public)-([0-9]+\.[0-9]+\.[0-9]+)-linux-x64\.tar\.gz", archive.name)
+    if not match:
         raise ValueError("unexpected archive name or edition")
-    if archive.stat().st_size != asset["size"]:
-        raise ValueError("archive size mismatch")
+    edition = match.group(1)
+    version, asset = signed_asset(edition, archive.with_name("cyphra-update.json").read_bytes())
+    if archive.name != asset["name"] or archive.stat().st_size != asset["size"]:
+        raise ValueError("archive name or size mismatch")
     with archive.open("rb") as source:
         digest = hashlib.file_digest(source, "sha256").hexdigest()
     if digest != asset["sha256"]:
@@ -73,8 +102,6 @@ if __name__ == "__main__":
     parser.add_argument("archive", type=Path, help="Linux archive beside its cyphra-update.json")
     try:
         version, digest = verify(parser.parse_args().archive)
-    except InvalidSignature:
-        parser.exit(1, "Invalid Cyphra release signature.\n")
-    except (OSError, KeyError, TypeError, ValueError) as error:
+    except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Could not verify Cyphra release: {error}\n")
     print(f"version={version}\ndigest={digest}")
