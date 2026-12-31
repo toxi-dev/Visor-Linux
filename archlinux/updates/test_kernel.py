@@ -3,6 +3,7 @@
 from importlib.util import module_from_spec, spec_from_file_location
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -95,6 +96,7 @@ class LiveTests(unittest.TestCase):
                 self.assertFalse((root / "etc/pacman.d/hooks").exists())
                 helpers = root / "usr/local/lib/visor"
                 self.assertTrue((helpers / "05-visor-boot.hook").is_file())
+                self.assertTrue((helpers / "99-visor-secure-boot.hook").is_file())
                 self.assertTrue((helpers / "live-kernel.py").is_file())
                 self.assertTrue((helpers / "boot-check.py").is_file())
                 conf = root / "etc/systemd/system/visor-live-pacman-keyring.service.d/10-kernel.conf"
@@ -107,6 +109,26 @@ class InstalledTests(unittest.TestCase):
 
     def setUp(self):
         self.check = load("boot-check")
+
+    def test_signed_image_reminder_tracks_kernel_rebuilds_and_never_signs(self):
+        pre = (HERE / "05-visor-boot.hook").read_text()
+        post = (HERE / "99-visor-secure-boot.hook").read_text()
+        targets = {line for line in pre.splitlines() if line.startswith("Target = ")}
+        targets.add("Target = usr/lib/systemd/boot/efi/linuxx64.efi.stub")
+        self.assertTrue(targets.issubset(post.splitlines()))
+        self.assertIn("When = PostTransaction", post.splitlines())
+        self.assertNotIn("AbortOnFail", post)
+        command, = [line.removeprefix("Exec = ") for line in post.splitlines() if line.startswith("Exec = ")]
+        shell, flag, action = shlex.split(command)
+        self.assertEqual((shell, flag), ("/usr/bin/sh", "-c"))
+        check, warning = action.split(" || ")
+        self.assertEqual(check, "/usr/local/bin/visor-secure-boot status --check")
+        # Simulate both check results. Staleness should alert the owner without
+        # misreporting a completed pacman transaction as a failure.
+        for result, stale in (("true", False), ("false", True)):
+            run = subprocess.run([shell, flag, f"{result} || {warning}"], check=True,
+                                 text=True, capture_output=True)
+            self.assertEqual("before rebooting" in run.stderr, stale)
 
     def test_accept_both_installed_layouts(self):
         self.check.verify(self.root, "/ 1234-ABCD ext4 rw,relatime")

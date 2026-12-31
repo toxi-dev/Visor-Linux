@@ -8,8 +8,10 @@ the same window on a new profile. Press **Meta+I** for KDE System Settings.
   color scheme. The window closes after applying a choice.
 - **Devices** opens the Plasma pages for monitors, audio, network, Bluetooth,
   power, touchpad and keyboard. Available options depend on your hardware.
-- **Privacy** shows the firewall service state and links to file search,
-  screen locking, account settings and the optional antivirus. Right-click a
+- **Privacy** shows the firewall and firmware Secure Boot states and links to file search,
+  screen locking, account settings and the optional antivirus. Choose
+  **Secure Boot status** to open a read-only UEFI report in Konsole.
+  You can also run `visor-secure-boot status` directly. Right-click a
   local file in Dolphin and choose **Inspect with Visor** to check its name,
   program header, execute bits and SHA-256 without launching it. Compare the
   digest with a trusted source. A match alone cannot establish file safety.

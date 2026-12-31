@@ -105,6 +105,7 @@ ApplicationWindow {
                 ["Inspect a download", "In Dolphin, right-click a local file and choose Inspect with Visor. Compare the SHA-256 with the publisher’s checksum. This checks for suspicious names and executable headers. Use ThreatIntercept Guard for an antivirus scan."],
                 ["Clipboard and file search", "Clipboard history resets between sessions by default. File search indexes names without reading file contents by default. To review your settings, open the clipboard menu or Visor Settings → Privacy → File search."],
                 ["Check the firewall", "In Konsole, run systemctl is-active nftables to check whether the firewall service is running."],
+                ["Secure Boot status", "Open Visor Settings → Privacy → Secure Boot status or run visor-secure-boot status in Konsole. This report reads the UEFI settings and leaves firmware keys unchanged. If you use an owner-signed Visor boot image on disk, rebuild it after kernel updates before restarting."],
                 ["Browser privacy", "A private window still exposes network traffic to the sites you visit. Downloads and bookmarks can remain after you close the window."],
                 usb
                     ? ["Before you leave", "Sign out, save files you want to keep and use Clear clipboard history in Visor Live. Shut down the session before leaving the machine."]

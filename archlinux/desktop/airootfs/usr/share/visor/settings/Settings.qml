@@ -16,6 +16,7 @@ ApplicationWindow {
     readonly property color accent: "#%ACCENT%"
     readonly property bool narrow: width < 735
     readonly property bool small: height < 470
+    readonly property string secureBoot: Qt.application.arguments[Qt.application.arguments.length - 3] || ""
     readonly property string sessionMode: Qt.application.arguments[Qt.application.arguments.length - 2] || ""
     readonly property bool live: sessionMode === "live-locked" || sessionMode === "live-ready"
     readonly property bool needsPassword: sessionMode === "live-locked"
@@ -42,6 +43,11 @@ ApplicationWindow {
         [
             ["Inspect a download", "Check file type, name and SHA-256 locally", "document-preview", 62],
             ["ThreatIntercept Guard", "Optional antivirus download and monitoring", "security-high", 61],
+            ["Secure Boot status",
+             secureBoot === "enabled" ? "Enabled in firmware · View boot details" :
+             secureBoot === "disabled" ? "Disabled in firmware · View boot details" :
+             secureBoot === "unavailable" ? "UEFI information is unavailable" :
+             "Firmware state unknown · View boot details", "view-certificate", 54],
             ...(needsPassword ? [] : [
                 ["Screen locking", "Set a timeout and require a password after sleep", "system-lock-screen", 49]
             ]),
@@ -244,6 +250,7 @@ ApplicationWindow {
                         required property var modelData
                         text: modelData[0]
                         icon.name: modelData[2]
+                        Accessible.description: modelData[1]
                         Layout.preferredHeight: 64
                         onClicked: Qt.exit(modelData[3])
                         contentItem: RowLayout {

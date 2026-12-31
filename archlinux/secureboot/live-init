@@ -1,0 +1,50 @@
+#!/usr/bin/ash
+# Loaded as PID 1 from the signed UKI. No media searches, external config,
+# recovery shell or fallback to an unverified root on failure.
+export PATH=/usr/bin
+fail() {
+    echo "Visor Linux: $*" >/dev/console
+    echo "Boot stopped. Power off and check the signed USB image." >/dev/console
+    while :; do sleep 60; done
+}
+
+. /init_functions
+mount_setup
+. /hooks/udev
+run_earlyhook
+run_hook
+dev=/dev/disk/by-partuuid/@PARTUUID@
+poll_device "$dev" 30 || fail 'Live partition not found.'
+[ "$(blockdev --getsize64 "$dev")" = '@LENGTH@' ] || fail 'Incorrect live partition size.'
+
+base=/run/archiso
+ram=$base/copytoram
+image=$ram/airootfs.sfs
+cow=$base/cowspace
+echo 'Visor Linux: Copying and verifying the live filesystem in memory...'
+mount --mkdir -t tmpfs -o x-initrd.mount,mode=0755,size=75% copytoram "$ram" ||
+    fail 'Cannot allocate live storage.'
+dd if="$dev" of="$image" bs=1M || fail 'Cannot copy live filesystem. Check USB and available RAM.'
+mount -o remount,ro "$ram" || fail 'Cannot protect the RAM copy.'
+sum=$(sha256sum "$image") || fail 'Cannot verify the live filesystem.'
+[ "${sum%% *}" = '@SHA256@' ] || fail 'Live filesystem rejected. SHA-256 mismatch.'
+echo 'Visor Linux: Live filesystem verified.'
+
+loop=$(losetup --find --show --read-only "$image") || fail 'Cannot attach live image.'
+mount --mkdir -t squashfs -o x-initrd.mount,ro "$loop" "$base/airootfs" ||
+    fail 'Cannot mount the verified live filesystem.'
+mount --mkdir -t tmpfs -o x-initrd.mount,mode=0700,size=2G cowspace "$cow" ||
+    fail 'Cannot create temporary storage.'
+mkdir -p "$cow/upper" "$cow/work" || fail 'Temporary storage is unavailable.'
+mount -t overlay -o "x-initrd.mount,lowerdir=$base/airootfs,upperdir=$cow/upper,workdir=$cow/work" \
+    airootfs /sysroot || fail 'Cannot create live session.'
+
+# Setup depends on identifying and excluding the physical installation media.
+# This RAM-only session deliberately has no installation path.
+rm -f /sysroot/etc/xdg/autostart/visor-welcome.desktop \
+    /sysroot/usr/share/applications/visor-installer.desktop \
+    /sysroot/usr/local/bin/visor-installer /sysroot/usr/local/lib/visor/installer/install.py ||
+    fail 'Cannot prepare live desktop.'
+echo '@SHA256@' > "$base/visor-verified"
+run_cleanuphook
+exec env -i "TERM=$TERM" /usr/bin/switch_root /sysroot /sbin/init

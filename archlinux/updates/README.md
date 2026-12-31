@@ -14,8 +14,8 @@ from a regular user account. Choose the command for the task you want.
 Review the proposed changes in Konsole. The initial prompt defaults to **No**.
 If you continue, sudo runs `pacman -Syu` and pacman shows the final transaction.
 On a disk installation, use the administrator account you created in Setup.
-Avoid interrupting package installation. After a kernel upgrade, restart
-the installed system.
+Avoid interrupting package installation. After a kernel upgrade, review
+the boot image checks below before restarting the installed system.
 
 ## Live sessions
 
@@ -75,6 +75,15 @@ and resolve any missing or mismatched mount. With the correct filesystem
 mounted and writable, `sudo pacman -Syu linux` reinstalls the kernel and
 triggers normal boot image generation. Check the output for errors before
 restarting. Never apply the live hook overrides to an installed system.
+
+If you use an [owner-signed Visor boot image](../secureboot/README.md),
+Setup also activates a post-transaction reminder. After a kernel, EFI stub
+or initramfs update, pacman checks the last signed image for changes. The
+check runs for both direct pacman transactions and Visor Updates. Signing
+always requires an explicit command. If you see a warning, run
+`sudo visor-secure-boot status`, resolve any reported errors and rebuild
+the signed image with your original signing credentials before restarting.
+Repeat the check after manual boot file changes outside pacman.
 
 ## Coverage and behavior
 

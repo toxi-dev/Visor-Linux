@@ -3,6 +3,8 @@
 /artifacts-*/
 /profile-*/
 /*-vm/
+.visor-vm.*/
+.visor-????????/
 *.iso
 *.iso.sha256
 *.qcow2
@@ -22,3 +24,7 @@ __pycache__/
 *.p12
 *.pfx
 *.gpg
+*.crt
+*.cer
+*.der
+*.efi

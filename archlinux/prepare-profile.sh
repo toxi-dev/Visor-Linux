@@ -68,6 +68,7 @@ fi
 install -Dm0755 "$source_dir/live/visor-live-password" "$root/usr/local/bin/visor-live-password"
 install -Dm0644 "$source_dir/live/visor-live-password.desktop" "$root/usr/share/applications/visor-live-password.desktop"
 printf '\nfile_permissions+=(["/usr/local/bin/visor-live-password"]="0:0:755")\n' >> "$profile/profiledef.sh"
+install -Dm0755 "$source_dir/secureboot/visor-secure-boot" "$root/usr/local/bin/visor-secure-boot"
 "$source_dir/updates/stage.sh" "$root" "$edition"
 if (( lab )); then
     install -Dm0755 "$source_dir/lab/visor-lab" "$root/usr/local/bin/visor-lab"
@@ -80,6 +81,7 @@ cat >> "$profile/profiledef.sh" <<'EOF'
 file_permissions+=(
     ["/usr/local/bin/visor-settings"]="0:0:755"
     ["/usr/local/bin/visor-cyphra-update"]="0:0:755"
+    ["/usr/local/bin/visor-secure-boot"]="0:0:755"
     ["/usr/local/bin/visor-inspect"]="0:0:755"
 )
 EOF

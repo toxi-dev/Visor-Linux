@@ -19,6 +19,7 @@ READY = Path("/run/visor-live-root-enabled")
 CYPHRA = Path("/opt/Cyphra/cyphra")
 CMDLINE = Path("/proc/cmdline")
 LOCK = Path("/var/lib/pacman/db.lck")
+SECURE_BOOT = Path("/var/lib/visor/secure-boot")
 
 
 class UpdateError(Exception):
@@ -138,6 +139,9 @@ def update(args):
                           "Resolve any errors and retry a full upgrade. Keep signature checks enabled.")
     if live:
         print("Live changes last only until restart.")
+    elif any((SECURE_BOOT / name).is_file() for name in ("image.json", "pending.json")):
+        print("Review pacman's boot checks. Run sudo visor-secure-boot status and resolve "
+              "any signed image warnings before restarting.")
     else:
         print("Review pacman's messages. Restart after a kernel upgrade only if the boot image built successfully.")
     return 0

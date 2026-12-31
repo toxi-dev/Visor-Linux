@@ -6,6 +6,7 @@ from importlib.util import module_from_spec, spec_from_loader
 from io import StringIO
 from pathlib import Path
 from subprocess import CompletedProcess
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -101,6 +102,22 @@ class TestUpdate(unittest.TestCase):
         self.answer.return_value = "y"
         self.assertEqual(self.invoke(), 1)
         self.command.assert_called_with(["/usr/bin/sudo", "--", "/usr/bin/pacman", "-Syu"])
+
+    def test_signed_image_reminder_only_on_managed_installations(self):
+        self.answer.return_value = "y"
+        with TemporaryDirectory() as work, patch.object(updater, "SECURE_BOOT", Path(work)):
+            for record in (None, "image.json", "pending.json"):
+                if record:
+                    (Path(work) / record).touch()
+                self.output.truncate(0)
+                self.output.seek(0)
+                self.command.reset_mock()
+                self.command.side_effect = [self.updates, self.success]
+                self.assertEqual(self.invoke(), 0)
+                self.assertEqual(self.command.call_count, 2)
+                self.assertEqual("sudo visor-secure-boot status" in self.output.getvalue(), bool(record))
+                if record:
+                    (Path(work) / record).unlink()
 
     def test_install_even_when_no_updates_uses_one_transaction(self):
         updater.LIVE.is_dir.return_value = True

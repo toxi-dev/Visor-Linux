@@ -1,0 +1,389 @@
+#!/usr/bin/python3 -I
+"""Inspect UEFI state or publish an owner-signed Visor unified kernel image."""
+import argparse
+import ctypes
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+
+EFI = Path("/sys/firmware/efi")
+LIVE = Path("/run/archiso/airootfs")
+RELEASE = Path("/etc/os-release")
+FSTAB = Path("/etc/fstab")
+BOOT = Path("/boot")
+MODULES = Path("/usr/lib/modules")
+STUB = Path("/usr/lib/systemd/boot/efi/linuxx64.efi.stub")
+STATE = Path("/var/lib/visor/secure-boot")
+ESP_TYPE = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
+ROOT_TYPE = "0fc63daf-8483-4772-8e79-3d69d8477de4"
+UUID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
+TOOLS = ("ukify", "sbsign", "sbverify", "mkinitcpio")
+ENV = {"PATH": "/usr/bin", "LC_ALL": "C", "HOME": "/root"}
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def command(tool, *args, capture=False):
+    return subprocess.run(
+        ["/usr/bin/" + tool, *args], env=ENV, check=True, text=True,
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE if capture else None,
+    ).stdout
+
+
+def firmware_bit(name):
+    """The first four bytes in efivarfs contain variable attributes."""
+    path = EFI / "efivars" / (name + "-8be4df61-93ca-11d2-aa0d-00e098032b8c")
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    return data[4] if len(data) == 5 and data[4] in (0, 1) else None
+
+
+def layout(fstab):
+    entries = {}
+    for line in fstab.splitlines():
+        fields = line.split("#", 1)[0].split()
+        if len(fields) >= 3 and fields[1] in ("/", "/boot"):
+            source, mount, kind = fields[:3]
+            require(mount not in entries and source.startswith("UUID="), "Check /etc/fstab.")
+            entries[mount] = (source[5:].lower(), kind)
+    root, kind = entries.get("/", ("", ""))
+    require(kind == "ext4" and UUID.fullmatch(root), "Expected a Visor ext4 root UUID.")
+    if "/boot" not in entries:
+        return root, Path("/efi"), None
+    fat, kind = entries["/boot"]
+    require(kind == "vfat" and re.fullmatch(r"[a-f0-9]{4}-[a-f0-9]{4}", fat),
+            "Expected a FAT EFI partition at /boot.")
+    return root, BOOT, fat
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def trusted(path, directory=False):
+    require(path.is_absolute() and path.resolve(strict=True) == path,
+            f"Choose an absolute path without links or parent traversal for {path.name}.")
+    for item in (path, *path.parents):
+        info = item.lstat()
+        expected = stat.S_ISDIR if directory or item != path else stat.S_ISREG
+        require(expected(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022,
+                f"Expected a root-controlled path with no group or other writes at {item}.")
+    return path.stat()
+
+
+def credentials(key, cert, esp):
+    info = trusted(key)
+    require(stat.S_IMODE(info.st_mode) in (0o400, 0o600) and info.st_nlink == 1 and info.st_size > 0,
+            "The key must be private, with mode 0600 or 0400 and no hard links.")
+    require(trusted(cert).st_size and not key.samefile(cert), "Provide a separate PEM certificate.")
+    require(info.st_dev != esp.stat().st_dev and cert.stat().st_dev != esp.stat().st_dev,
+            "Keep signing materials outside the EFI partition.")
+
+
+def partition(path, kind, expected_type, uuid=None):
+    rows = [line.split() for line in command(
+        "findmnt", "-nro", "TARGET,SOURCE,FSTYPE,UUID,OPTIONS,FSROOT,MAJ:MIN",
+        "--mountpoint", path, capture=True).splitlines()]
+    # systemd's automount can remain below the mounted ESP. Its UUID is blank.
+    if path == Path("/efi") and len(rows) == 2 and rows[0][:3] == ["/efi", "systemd-1", "autofs"]:
+        rows.pop(0)
+    require(len(rows) == 1 and len(rows[0]) == 7, f"Mount the correct partition at {path} first.")
+    target, device, filesystem, actual, options, fsroot, number = rows[0]
+    require(target == str(path) and fsroot == "/" and filesystem == kind
+            and "rw" in options.split(",") and re.fullmatch(r"/dev/[a-zA-Z0-9._-]+", device)
+            and (uuid is None or actual.lower() == uuid), f"Unexpected mount at {path}.")
+    data = json.loads(command("lsblk", "--json", "--nodeps", "--output",
+                              "TYPE,PKNAME,PARTTYPE,PARTUUID,FSVER,UUID,MAJ:MIN,RO", device,
+                              capture=True))
+    part, = data["blockdevices"]
+    require(part["type"] == "part" and part["pkname"] and not part["ro"]
+            and part["maj:min"] == number and (part["parttype"] or "").lower() == expected_type
+            and UUID.fullmatch((part["partuuid"] or "").lower())
+            and actual.lower() == (part["uuid"] or "").lower()
+            and (kind != "vfat" or part["fsver"] == "FAT32"),
+            f"Unexpected partition type or identity for {path}.")
+    return part["pkname"], part["partuuid"].lower()
+
+
+def destination(esp):
+    root, expected, fat = layout(FSTAB.read_text())
+    require(esp == expected, f"This installation expects the EFI partition at {expected}.")
+    disk, _ = partition(Path("/"), "ext4", ROOT_TYPE, root)
+    parent, identity = partition(esp, "vfat", ESP_TYPE, fat)
+    require(parent == disk, "The EFI partition must be on the Visor disk.")
+    trusted(esp, directory=True)
+    if fat is None:
+        require(not BOOT.is_mount() and BOOT.stat().st_dev == Path("/").stat().st_dev,
+                "Shared EFI installations require /boot on the root filesystem.")
+        marker = esp / f"EFI/Visor-{root}/grubx64.efi"
+    else:
+        marker = esp / "EFI/systemd/systemd-bootx64.efi"
+    require(marker.is_file() and trusted(marker).st_size > 0
+            and marker.stat().st_dev == esp.stat().st_dev, "Missing the original Visor boot loader.")
+    target = esp / f"EFI/Linux/visor-{root}.efi"
+    if target.parent.exists():
+        require(trusted(target.parent, directory=True).st_dev == esp.stat().st_dev,
+                "Unexpected mount inside the EFI partition.")
+    return root, identity, target
+
+
+def kernel():
+    candidates = [p.parent for p in MODULES.glob("*/pkgbase") if p.read_text().strip() == "linux"]
+    require(len(candidates) == 1 and re.fullmatch(r"[0-9][a-zA-Z0-9+._-]*", candidates[0].name),
+            "Expected one installed Arch linux kernel. Finish the package upgrade first.")
+    return candidates[0] / "vmlinuz"
+
+
+def inputs(image):
+    # The ordinary initramfs is a rebuild indicator only. Never sign its contents.
+    return {str(path): digest(path) for path in
+            (image, RELEASE, STUB, BOOT / "vmlinuz-linux", BOOT / "initramfs-linux.img")}
+
+
+def state_files():
+    return STATE / "image.json", STATE / "pending.json"
+
+
+def old_image(target, part, cert):
+    current, pending = state_files()
+    sha = None
+    if target.exists():
+        require(trusted(target).st_dev == target.parent.stat().st_dev, "Unexpected UKI mount.")
+        sha = digest(target)
+    else:
+        require(not target.is_symlink(), "Unexpected EFI symlink.")
+    fingerprint = digest(cert)
+    # A power loss between the two renames can leave either image in place.
+    for path in (current, pending):
+        if path.exists() or path.is_symlink():
+            trusted(path)
+            record = json.loads(path.read_text())
+            matches = (record["target"] == str(target) and record["partition"] == part
+                       and record["certificate"] == fingerprint)
+            if sha is None:
+                require(matches, "The missing UKI requires the original path, EFI partition and certificate.")
+            elif matches and record["image"] == sha:
+                command("sbverify", "--cert", cert, target)
+                if path == pending:
+                    # Preserve the last known good record if this retry also loses power.
+                    pending.replace(current)
+                    sync_dir(STATE)
+                return sha
+    if sha is None:
+        return None
+    raise ValueError("This UKI is unmanaged, changed or signed with another certificate. Leaving it intact.")
+
+
+def sync_dir(folder):
+    fd = os.open(folder, os.O_DIRECTORY | os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def atomic_publish(staged, target, previous):
+    if previous is None:
+        # FAT has no hard links. RENAME_NOREPLACE prevents overwriting a raced first install.
+        rename = ctypes.CDLL(None, use_errno=True).renameat2
+        if rename(-100, os.fsencode(staged), -100, os.fsencode(target), 1):
+            raise OSError(ctypes.get_errno(), "Could not safely create a new UKI.")
+    else:
+        require(digest(target) == previous, "The current image changed during signing.")
+        os.replace(staged, target)
+    sync_dir(target.parent)
+
+
+def publish(signed, target, cert, previous, record):
+    current, pending = state_files()
+    size = signed.stat().st_size
+    reclaimed = target.stat().st_size if previous is not None else 0
+    available = shutil.disk_usage(target.parent.parent).free
+    mib = 2**20
+    required = size + max(0, size - reclaimed) + mib
+    require(available >= required,
+            f"Insufficient EFI space on {target.parents[2]}. {available // mib} MiB free, "
+            f"{(required + mib - 1) // mib} MiB needed for this image and a future refresh. "
+            "Make more space available without deleting boot loaders, then retry.")
+    target.parent.mkdir(exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=target.parent, suffix=".tmp", delete=False) as copy:
+        staged = Path(copy.name)
+        try:
+            with signed.open("rb") as source:
+                shutil.copyfileobj(source, copy)
+            copy.flush()
+            os.fsync(copy.fileno())
+            copy.close()
+            require(digest(staged) == record["image"], "The EFI copy did not match the signed file.")
+            command("sbverify", "--cert", cert, staged)
+            with tempfile.NamedTemporaryFile(dir=STATE, mode="w", delete=False) as state:
+                temp = Path(state.name)
+                try:
+                    json.dump(record, state)
+                    state.flush()
+                    os.fchmod(state.fileno(), 0o644)
+                    os.fsync(state.fileno())
+                    temp.replace(pending)
+                    sync_dir(STATE)
+                finally:
+                    temp.unlink(missing_ok=True)
+            atomic_publish(staged, target, previous)
+            pending.replace(current)
+            sync_dir(STATE)
+        finally:
+            staged.unlink(missing_ok=True)
+
+
+def sign(root, work, image, key, cert):
+    initrd, unsigned, signed = work / "initrd", work / "unsigned.efi", work / "signed.efi"
+    config = work / "ukify.conf"
+    config.write_text("[UKI]\n")
+    # Use the installed package tree, regenerate the initramfs privately and
+    # omit post hooks that could modify existing boot loaders.
+    command("mkinitcpio", "--nopost", "-k", image.parent.name, "-g", initrd)
+    command("ukify", "build", f"--config={config}", "--no-sign-kernel", f"--stub={STUB}",
+            f"--linux={image}", f"--initrd={initrd}", f"--uname={image.parent.name}",
+            f"--os-release=@{RELEASE}", f"--cmdline=root=UUID={root} rw quiet", f"--output={unsigned}")
+    command("sbsign", "--key", key, "--cert", cert, "--output", signed, unsigned)
+    command("sbverify", "--cert", cert, signed)
+    return signed
+
+
+def install(esp, key, cert):
+    require(os.geteuid() == 0, "Administrator privileges are required for install.")
+    require(not LIVE.exists() and "ID=visor" in RELEASE.read_text().splitlines(),
+            "Use install only on an installed Visor system.")
+    require(os.uname().machine == "x86_64" and (EFI / "fw_platform_size").read_text().strip() == "64",
+            "Boot Visor in 64-bit UEFI mode.")
+    require(not missing_tools(), "Install systemd-ukify and sbsigntools first.")
+    require(not Path("/var/lib/pacman/db.lck").exists(), "Wait for the package transaction to finish.")
+    os.umask(0o022)
+    trusted(STATE.parent.parent, directory=True)
+    for folder in (STATE.parent, STATE):
+        folder.mkdir(exist_ok=True)
+        trusted(folder, directory=True)
+    lock = os.open(STATE, os.O_DIRECTORY | os.O_RDONLY)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        root, part, target = destination(esp)
+        credentials(key, cert, esp)
+        previous = old_image(target, part, cert)
+        image = kernel()
+        for path in (image, RELEASE, STUB, BOOT / "vmlinuz-linux", BOOT / "initramfs-linux.img"):
+            require(trusted(path).st_size, f"Empty boot input {path}.")
+        before = inputs(image)
+        require(before[str(image)] == before[str(BOOT / "vmlinuz-linux")],
+                "The installed kernel and /boot disagree. Check your last update.")
+        with tempfile.TemporaryDirectory(dir=STATE) as folder:
+            signed = sign(root, Path(folder), image, key, cert)
+            require(destination(esp) == (root, part, target) and kernel() == image
+                    and before == inputs(image) and not Path("/var/lib/pacman/db.lck").exists(),
+                    "Boot inputs changed. Finish your update and retry.")
+            record = dict(target=str(target), partition=part, image=digest(signed),
+                          certificate=digest(cert), inputs=before)
+            publish(signed, target, cert, previous, record)
+        print(f"Verified the signed boot image at {target}.")
+        print("Use the firmware boot-from-file menu to test this file with a trusted certificate.")
+        print("No firmware keys or boot entries were changed. Rebuild after kernel and initramfs updates.")
+    finally:
+        os.close(lock)
+
+
+def missing_tools():
+    return [tool for tool in TOOLS if not os.access("/usr/bin/" + tool, os.X_OK)]
+
+
+def check_state():
+    current, pending = state_files()
+    if pending.exists():
+        raise ValueError("An interrupted UKI update needs review. Repeat the signed install before rebooting.")
+    if not current.exists():
+        return "No Visor-managed signed boot image on record."
+    record = json.loads(current.read_text())
+    root, esp, _ = layout(FSTAB.read_text())
+    require(record["target"] == str(esp / f"EFI/Linux/visor-{root}.efi"),
+            "The signed image record does not match this installation.")
+    image = kernel()
+    for path in (image, RELEASE, STUB):
+        require(record["inputs"].get(str(path)) == digest(path),
+                "Boot inputs changed. Rebuild the signed image before rebooting.")
+    if os.geteuid() != 0:
+        return "Recorded kernel and stub match. Run sudo visor-secure-boot status for full file checks."
+    require(record["inputs"] == inputs(image), "Boot files changed. Rebuild the signed image before rebooting.")
+    if not esp.is_mount():
+        require(esp != BOOT, "The /boot EFI partition is not mounted.")
+        return "Boot inputs match. Mount the shared ESP at /efi to check the signed image itself."
+    _, part, target = destination(esp)
+    require(record["partition"] == part and record["image"] == digest(target),
+            "The EFI partition or signed boot image has changed. Check it before rebooting.")
+    return "Boot inputs and image match the last verified installation."
+
+
+def status(check):
+    if not check:
+        if EFI.is_dir():
+            active, setup = firmware_bit("SecureBoot"), firmware_bit("SetupMode")
+            print("Firmware Secure Boot   ", {1: "Enabled", 0: "Disabled"}.get(active, "Unknown"))
+            print("Firmware Setup Mode    ", {1: "Yes", 0: "No"}.get(setup, "Unknown"))
+        else:
+            print("UEFI information is unavailable. Check your firmware boot mode.")
+    if LIVE.exists():
+        if not check:
+            print("Live session. Signed image installation is available only on an installed system.")
+        return
+    if not check and "ID=visor" not in RELEASE.read_text().splitlines():
+        print("Visor Linux installation not detected.")
+        return
+    message = check_state()
+    if not check:
+        print(message)
+        _, esp, _ = layout(FSTAB.read_text())
+        print(f"Expected EFI partition  {esp} ({'mounted' if esp.is_mount() else 'not mounted'})")
+        if missing_tools():
+            print("Optional signing tools   visor-update --install systemd-ukify sbsigntools")
+        else:
+            print("Signing tools available.")
+        if not STUB.is_file():
+            print("The systemd EFI stub is missing. Check the systemd installation.")
+        print("Firmware trust and the current boot path are separate from signature verification.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    actions = parser.add_subparsers(dest="action")
+    report = actions.add_parser("status", help="read-only firmware and image report").add_mutually_exclusive_group()
+    report.add_argument("--check", action="store_true", help="only warn about a stale or changed managed image")
+    report.add_argument("--firmware", action="store_true", help="print only the firmware Secure Boot state")
+    setup = actions.add_parser("install", help="install or refresh a signed UKI without modifying firmware")
+    setup.add_argument("--esp", type=Path, required=True, choices=[Path("/boot"), Path("/efi")])
+    setup.add_argument("--key", type=Path, required=True)
+    setup.add_argument("--cert", type=Path, required=True)
+    args = parser.parse_args()
+    if args.action == "install":
+        install(args.esp, args.key, args.cert)
+    elif args.action == "status" and args.firmware:
+        print({1: "enabled", 0: "disabled"}.get(firmware_bit("SecureBoot"), "unknown")
+              if EFI.is_dir() else "unavailable")
+    else:
+        status(getattr(args, "check", False))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        sys.exit(f"Visor Secure Boot could not complete the check or install. {error}")

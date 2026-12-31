@@ -126,10 +126,11 @@ def set_login_and_identity(target, username, hostname, password):
     for relative in LIVE_ONLY_FILES:
         target_path(target, relative).unlink(missing_ok=True)
     remove_tree(target, "usr/local/lib/visor/installer")
-    hook = target_path(target, "usr/local/lib/visor/05-visor-boot.hook")
-    dest = target_path(target, "etc/pacman.d/hooks/05-visor-boot.hook")
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    hook.replace(dest)
+    for name in ("05-visor-boot.hook", "99-visor-secure-boot.hook"):
+        hook = target_path(target, "usr/local/lib/visor/" + name)
+        dest = target_path(target, "etc/pacman.d/hooks/" + name)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        hook.replace(dest)
 
     greeter = target_path(target, "etc/plasmalogin.conf")
     if greeter.is_file() and not greeter.is_symlink():

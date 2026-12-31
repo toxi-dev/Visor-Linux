@@ -1,0 +1,38 @@
+# Check after 90-mkinitcpio-install has finished. A stale UKI needs owner
+# action, but the package transaction has already succeeded.
+[Trigger]
+Type = Path
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Target = usr/lib/modules/*/vmlinuz
+Target = usr/lib/modules/*/extramodules/
+Target = usr/lib/initcpio/*
+Target = usr/lib/firmware/*
+Target = usr/src/*/dkms.conf
+Target = usr/lib/systemd/systemd
+Target = usr/lib/systemd/systemd-udevd
+Target = usr/bin/cryptsetup
+Target = usr/bin/lvm
+Target = usr/bin/mdadm
+Target = usr/bin/pdata_tools
+Target = usr/lib/libcryptsetup.so
+Target = usr/lib/libp11-kit.so
+Target = usr/lib/libpcsclite.so
+Target = usr/lib/modprobe.d/
+Target = usr/lib/systemd/boot/efi/linuxx64.efi.stub
+Target = usr/lib/os-release
+Target = etc/os-release
+
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Target = mkinitcpio
+Target = mkinitcpio-git
+
+[Action]
+Description = Checking for outdated Visor Secure Boot images...
+When = PostTransaction
+Exec = /usr/bin/sh -c "/usr/local/bin/visor-secure-boot status --check || echo WARNING - Review the signed Visor boot image before rebooting. >&2"

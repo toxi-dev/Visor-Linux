@@ -78,10 +78,25 @@ class InspectionTests(unittest.TestCase):
 
 class SettingsTests(unittest.TestCase):
     def test_fixed_actions(self):
-        self.assertEqual(set(settings.ACTIONS), set(range(40, 54)) | set(range(60, 70)) | set(range(70, 74)))
+        self.assertEqual(set(settings.ACTIONS), set(range(40, 55)) | set(range(60, 70)) | set(range(70, 74)))
         for args in settings.ACTIONS.values():
             self.assertTrue(args[0].startswith("/usr/"))
             self.assertNotIn(Path(args[0]).name, ["sudo", "pkexec", "sh", "bash"])
+
+    def test_secure_boot_action_only_requests_status(self):
+        self.assertEqual(settings.ACTIONS[54], (
+            "/usr/bin/konsole", "--hold", "-e", "/usr/local/bin/visor-secure-boot", "status"))
+
+    def test_secure_boot_label_accepts_only_known_states(self):
+        with patch.object(settings.subprocess, "check_output") as query:
+            for name in ("enabled", "disabled", "unavailable", "unknown"):
+                query.return_value = (name + "\n").encode()
+                self.assertEqual(settings.secure_boot(), name)
+                self.assertEqual(query.call_args.args[0], [settings.ACTIONS[54][-2], "status", "--firmware"])
+            query.return_value = b"enabled\nextra"
+            self.assertEqual(settings.secure_boot(), "unknown")
+            query.side_effect = OSError()
+            self.assertEqual(settings.secure_boot(), "unknown")
 
     def test_installed_session_skips_live_password_query(self):
         with patch.object(settings.os.path, "isfile", return_value=False), \
@@ -100,27 +115,30 @@ class SettingsTests(unittest.TestCase):
             query.side_effect = OSError()
             self.assertEqual(settings.session_mode(), "live-locked")
 
-    def test_password_and_lock_actions_follow_session(self):
+    def test_privacy_actions_follow_session(self):
         for mode, requested, expected in (
                 ("live-locked", 49, 53), ("live-locked", 51, 53),
                 ("live-ready", 49, 49), ("live-ready", 51, 53),
-                ("installed", 49, 49), ("installed", 51, 51)):
+                ("installed", 49, 49), ("installed", 51, 51),
+                ("live-locked", 54, 54), ("live-ready", 54, 54), ("installed", 54, 54)):
             with self.subTest(mode=mode, action=requested), \
                     patch.object(settings.os, "geteuid", return_value=1000), \
                     patch.object(settings.sys, "argv", ["visor-settings"]), \
                     patch.object(settings, "session_mode", return_value=mode), \
+                    patch.object(settings, "secure_boot", return_value="disabled"), \
                     patch.object(settings, "firewall", return_value="active"), \
                     patch.object(settings.subprocess, "run") as qml, \
                     patch.object(settings.subprocess, "Popen") as start:
                 qml.return_value.returncode = requested
                 self.assertEqual(settings.main(), 0)
-                self.assertEqual(qml.call_args.args[0][-2:], [mode, "active"])
+                self.assertEqual(qml.call_args.args[0][-3:], ["disabled", mode, "active"])
                 self.assertEqual(start.call_args.args[0], settings.ACTIONS[expected])
 
     def test_unexpected_exit_cannot_dispatch(self):
         with patch.object(settings.os, "geteuid", return_value=1000), \
                 patch.object(settings.sys, "argv", ["visor-settings"]), \
                 patch.object(settings, "firewall", return_value="unknown"), \
+                patch.object(settings, "secure_boot", return_value="unknown"), \
                 patch.object(settings.subprocess, "run") as result, \
                 patch.object(settings.subprocess, "Popen") as start:
             result.return_value.returncode = 199

@@ -55,7 +55,7 @@ jobs:
           git checkout -q --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           ./archlinux/tests/check-profiles.sh
-          for suite in installer/core installer/gui updates live lab guard desktop; do
+          for suite in installer/core installer/gui updates live lab guard desktop secureboot; do
             python3 -B -m unittest discover -s "archlinux/$suite"
           done
       - name: Build and verify with Archiso

@@ -24,10 +24,22 @@ NetworkManager, an nftables firewall and open Mesa graphics drivers.
 | [Cybersecurity Lab ISO](https://github.com/toxi-dev/Visor-Linux/releases/download/v2026.12.31-preview/visor-cybersecurity-lab-2026.12.31.1008-x86_64.iso) | 1.90 GiB | Cybersecurity plus the Lab launcher, Wireshark, Volatility 3, TestDisk, ClamAV, GNU ddrescue and system monitors. |
 
 > [!WARNING]
-> These are development images. The installer uses an unencrypted disk and
-> release Secure Boot is pending. Test in a VM before using physical hardware.
+> These are development images. The installer uses unencrypted storage.
+> The published ISOs are unsigned. Test in a VM before using physical hardware.
 > The ISO checksums are unsigned. The browser has its own signed update
 > channel. Check for updates before browsing on older media.
+
+### Secure Boot preview in source
+
+The [Secure Boot guide](archlinux/secureboot/) covers a disposable VM test,
+an owner-signed USB image and signing an installed Visor system. In new
+builds, **Visor Settings → Privacy** shows the firmware state. Pacman
+warns when an installed signed image needs rebuilding. Signing is optional.
+Visor leaves firmware trust and boot order alone during signing.
+
+The December 31 downloads above predate these changes. **Keep your current
+firmware settings** unless you have tested your boot path with a certificate
+the machine already trusts.
 
 ### What's new on December 31
 
@@ -230,7 +242,9 @@ If Chinese, Japanese or Korean characters appear as boxes, run
 
 ## Build from source
 
-On x86_64 Arch Linux, install Archiso and build one edition from the checkout.
+Use a disposable x86_64 Arch Linux VM for the build. Archiso runs as root
+and package setup can change device permissions even in a privileged container.
+Install Archiso and build one edition from the checkout.
 The build uses signed Arch packages from the rolling repositories. Package
 versions can change between builds.
 
@@ -259,6 +273,7 @@ and compares the digests. Review and publication are separate steps.
 | [Visor Updates](archlinux/updates/) | Package checks, upgrades and software installation |
 | [Visor Lab Tools](archlinux/lab/) | File analysis and system monitors |
 | [Installer](archlinux/installer/) | Live setup, disk checks and installed system configuration |
+| [Secure Boot](archlinux/secureboot/) | Firmware status, owner-signed boot images and isolated VM tests |
 | [Optional antivirus](archlinux/guard/) | ThreatIntercept Guard launcher and download checks |
 | [Browser integration](archlinux/browser/) | Cyphra packaging, profiles and release verification |
 
@@ -270,7 +285,7 @@ expects one Home ISO in `out`.
 
 ```bash
 ./archlinux/tests/check-profiles.sh
-for suite in installer/core installer/gui updates live lab guard desktop; do
+for suite in installer/core installer/gui updates live lab guard desktop secureboot; do
     python3 -B -m unittest discover -s "archlinux/$suite" || exit 1
 done
 ./archlinux/tests/check-iso.sh home ./out/visor-home-*.iso

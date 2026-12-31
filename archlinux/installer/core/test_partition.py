@@ -323,6 +323,18 @@ class PartitionTests(unittest.TestCase):
             self.install()
         self.assertEqual(self.order, "0002,0001,000A")
 
+    def test_setup_activates_both_boot_checks_only_in_target(self):
+        helpers = self.work / "usr/local/lib/visor"
+        helpers.mkdir(parents=True)
+        names = ("05-visor-boot.hook", "99-visor-secure-boot.hook")
+        for name in names:
+            (helpers / name).write_text(name)
+        with patch.object(finalize, "chroot"):
+            finalize.set_login_and_identity(self.work, "tester", "visor", b"test password")
+        for name in names:
+            self.assertFalse((helpers / name).exists())
+            self.assertEqual((self.work / "etc/pacman.d/hooks" / name).read_text(), name)
+
     def test_shared_efi_boot_on_root_without_bootctl_or_esp_fstab(self):
         boot = self.work / "boot"
         boot.mkdir()
