@@ -367,8 +367,10 @@ def register_entry(parent, index, esp_partuuid, directory, root_uuid, before):
             'Firmware did not preserve the previous UEFI boot entries.')
     number, = added
     # Match the actual active HD()/File() device path, not just a friendly label.
-    expected = (rf'\*[ \t]+{re.escape(label)}[ \t]+HD\({index},GPT,{esp_partuuid},'
-                rf'(?:0x)?[0-9a-f]+,(?:0x)?[0-9a-f]+\)/File\({re.escape(loader)}\)')
+    # libefivar renders the file node as either File(\EFI\...) or bare \EFI\...
+    file_node = re.escape(loader)
+    expected = (rf'\*[ \t]+{re.escape(label)}[ \t]+HD\({index},GPT,{re.escape(esp_partuuid)},'
+                rf'(?:0x)?[0-9a-f]+,(?:0x)?[0-9a-f]+\)/(?:File\({file_node}\)|{file_node})')
     require(number not in order.split(',') and re.fullmatch(expected, entries[number].split('\n', 1)[0], re.I),
             'The new UEFI entry is inactive or points to the wrong loader.')
     new_order = order + ',' + number

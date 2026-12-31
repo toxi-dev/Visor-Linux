@@ -259,6 +259,19 @@ class PartitionTests(unittest.TestCase):
             self.register(install.firmware_snapshot())
         self.assertTrue(all(c.args == ("efibootmgr", "-v") for c in install.command.call_args_list))
 
+    def test_arch_efibootmgr_unwrapped_file_node(self):
+        before = install.firmware_snapshot()
+
+        def arch_format(*args, **kwargs):
+            result = self.command(*args, **kwargs)
+            if args[1] == "--create-only":
+                self.extra_entry = self.extra_entry.replace("/File(", "/").replace(".efi)", ".efi")
+            return result
+
+        with patch.object(install, "command", side_effect=arch_format):
+            self.register(before)
+        self.assertEqual(self.order, "0002,0001,000A")
+
     def test_new_entry_must_be_active_and_point_to_selected_esp_and_loader(self):
         for find, replace in (("000A*", "000A "), ("HD(5,", "HD(3,"), (EFI_ID.upper(), ROOT_ID),
                               ("grubx64.efi", "other.efi"), ("HD(", "VenHw("),
