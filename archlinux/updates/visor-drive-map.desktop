@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Visor Drive Map
+Comment=Identify mounted storage, EFI partitions and encrypted volumes without mounting them
+Exec=/usr/bin/konsole -e /usr/local/bin/visor-drive-map --desktop
+Icon=drive-harddisk
+Terminal=false
+StartupNotify=false
+Categories=System;Filesystem;
+Keywords=storage;drive;partition;EFI;USB;encryption;
