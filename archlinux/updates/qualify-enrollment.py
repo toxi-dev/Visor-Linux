@@ -103,7 +103,7 @@ def unchanged():
     return record, sha(IMAGE)
 
 
-def migrate(audit, pin):
+def migrate(audit, pin, snapshot=unchanged):
     with OPERATION.open("rb") as lock:
         st = os.fstat(lock.fileno())
         check(st.st_uid == 0 and stat.S_IMODE(st.st_mode) == 0o600 and st.st_nlink == 1, "lock mode")
@@ -113,7 +113,7 @@ def migrate(audit, pin):
         # pathname but never flock ACTIVE: the kernel update gate must DENY.
         fd = os.open(ACTIVE, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         try:
-            start = unchanged()
+            start = snapshot()
             files, hashes = verify_inputs(audit, pin)
             owned = set(command("pacman", "-Qlq").splitlines())
             original = audit["collect"](Path("/"), owned, baseline=audit["HOME"])
@@ -141,13 +141,13 @@ def migrate(audit, pin):
             check(len(rows) == 2 and set(rows) == expected, "unexpected local transaction")
             saved = audit["backup"](original, "/var/lib", audit["HOME"])
             check(all((saved / key).read_bytes() == value for key, value in original.items()), "backup")
-            check(not any(os.path.lexists(p) for p in BUSY) and unchanged() == start, "race")
+            check(not any(os.path.lexists(p) for p in BUSY) and snapshot() == start, "race")
             check(verify_inputs(audit, pin) == (files, hashes), "changed inputs")
             exact = [arg for path in sorted(original) for arg in ("--overwrite", path)]
             command(*pm, "--noconfirm", *exact, "--", *files)
             check(set(command("pacman", "-Q").splitlines()) == before | expected, "package drift")
             check(all(sha(Path("/") / path) == digest for path, digest in hashes.items()), "installed files")
-            check(unchanged() == start and not Path("/run/boot-attempt").exists(), "boot touched")
+            check(snapshot() == start and not Path("/run/boot-attempt").exists(), "boot touched")
             check(not any(os.path.lexists(p) for p in BUSY), "unexpected update state")
             print(command("pacman", "-Qkk", *NAMES))
         finally:

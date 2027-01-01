@@ -136,3 +136,10 @@ The following checks used QEMU, KVM, OVMF and disposable certificates. Only virt
 The three security editions passed profile checks. Boot tests so far cover Home and USB Live in VMs. Physical firmware and real Windows dual boot remain untested.
 
 Run the offline checks from the repository root with `python3 -B -m unittest discover -s archlinux/secureboot`.
+
+## Managed update qualification
+
+The [offline managed VM test](managed-vm/) covers preview enrollment,
+a signed full upgrade that changes the initramfs, a deliberate interruption
+after package installation, signing-only repair and cold boots. It requires
+a dedicated development machine and disposable test inputs.

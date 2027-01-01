@@ -181,9 +181,12 @@ arbitrary concurrent root activity or power loss. The synthetic image is
 removed from managed state before exercising a separate normal signed
 interactive full upgrade. No physical firmware or signing key is involved.
 
-Production enrollment remains blocked pending a separately authenticated
-bootstrap and pinned release identity, verified key custody and repository
-configuration, exclusive offline maintenance, a recoverable interrupted
-migration protocol, and a managed Secure Boot VM trial that verifies the real
-EFI image before and after enrollment and exercises the next signed kernel
-upgrade and recovery. Do not copy the fixture onto a running installation.
+The [managed VM test](../secureboot/managed-vm/) exercises this same
+transaction with a real UKI on a virtual ESP under OVMF Secure Boot.
+It tests an initramfs-changing update and offline signing recovery with
+the same kernel version. A kernel-version transition still needs testing.
+
+Production enrollment requires an authenticated bootstrap and pinned
+release identity, verified key custody and repository configuration,
+exclusive offline maintenance and a recoverable interrupted migration
+protocol. Do not copy the fixture onto a running installation.
