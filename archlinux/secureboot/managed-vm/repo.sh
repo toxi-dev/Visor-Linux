@@ -51,5 +51,8 @@ PYTHON
 gpg --batch --detach-sign bootstrap.json
 cd /out/repo
 cp /cache/{systemd-ukify,sbsigntools}-*.pkg.tar.zst* .
+if [[ -f /cache/linux-7.3.11.arch1-2-x86_64.pkg.tar.zst ]]; then
+    cp /cache/linux-7.3.11.arch1-2-x86_64.pkg.tar.zst{,.sig} .
+fi
 repo-add -s -k "$fp" visor.db.tar.gz ./*.pkg.tar.zst
 chmod -R a+rX /out

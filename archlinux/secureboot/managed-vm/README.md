@@ -36,6 +36,14 @@ sudo archlinux/secureboot/managed-vm/run.sh \
     out/visor-home-2026.12.31.2047-x86_64.iso /absolute/arch-cache /absolute/packages
 ```
 
+Optionally append a fourth argument naming a directory with the two
+Arch Linux Archive packages listed in run.sh and their detached .sig files.
+Obtain both from https://archive.archlinux.org/packages/l/linux/ in a
+separate Arch builder and verify using pacman-key --verify with the
+current trusted Arch keyring. The runner pins both package hashes.
+The guest starts on 7.3.10 and upgrades to 7.3.11 through the managed
+transaction. The kernel retains its original Arch signature.
+
 ## What the test proves
 
 The runner creates a private sparse GPT disk and disposable firmware
@@ -47,7 +55,7 @@ Btrfs key volume, signs systemd-boot and produces the first managed UKI.
 It reconstructs the 31 reviewed files on the ISO-derived Home root. This
 is not an installer or a clone of a user's persistent disk.
 
-Five subsequent cold starts use the same disk with Secure Boot enabled.
+Five main-path cold starts use the same disk with Secure Boot enabled.
 Each checks the firmware bit, selected UKI entry, signature and recorded
 boot inputs. The test loader verifies the detached signature of the
 bootstrap manifest against the test primary fingerprint before importing
@@ -76,9 +84,15 @@ persistent journal. Three distinct SHA-256 values and five Secure Boot IDs are
 available in the private proof directory printed by run.sh. Temporary
 disks, test key material and firmware copies are removed on exit.
 
-This does not measure TPM PCRs, change kernel versions, test physical
-firmware, or simulate power loss during initial package adoption.
-The VM-only sudo rule, signing identities and test package repository
-must never be deployed. Production trust provisioning, safe exclusion
-of an already running legacy preflight and crash-safe bootstrap recovery
-remain separate requirements.
+After the first signed boot, two additional signed starts use a
+disposable qcow2 overlay and a separate firmware copy. A guest fanotify
+permission event blocks pacman during extraction. The guest syncs the
+observed mixed payload and the host kills that QEMU child. The rescue
+boot checks the original UKI and requires refusal with the lock and
+mixed state preserved. No repair runs against the overlay. A qcow2 check
+may report leaked allocations after a hard kill (exit 3). Corruption or
+other errors fail qualification. The main path continues independently.
+
+This does not measure TPM PCRs or qualify arbitrary power failures or
+physical firmware. Never deploy VM sudo rules, keys or repositories.
+See [offline rescue](../../updates/MAINTENANCE.md) for maintenance limits.

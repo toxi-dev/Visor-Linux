@@ -50,7 +50,7 @@ here=$source_dir/secureboot/managed-vm
 ln -sfn /dev/null "$root/etc/systemd/system/serial-getty@ttyS0.service"
 ln -sfn /dev/null "$root/etc/systemd/system/systemd-boot-update.service"
 cp "$w/uuid" "$root/lab/vm-token"
-cp "$here"/{guest.sh,phase.sh,interactive.py,enroll.py,interrupt.py} "$root/lab/"
+cp "$here"/{guest.sh,phase.sh,interactive.py,enroll.py,interrupt.py,extraction.py} "$root/lab/"
 cp "$source_dir"/updates/release-pin.py "$root/lab/"
 cp -a "$w/delivery" "$root/lab/"
 chmod 755 "$root/lab/delivery"
