@@ -146,3 +146,44 @@ desktop package alongside the tools builds. Pass the edition as the first
 argument to test-release-upgrade.sh. Use a fresh container per edition
 with qt6-declarative, konsole and kdialog installed. The test checks the
 installed Guide edition and desktop version and runs pacman -Qkk.
+
+## Home preview enrollment qualification
+
+`audit-preview.py --baseline ee6a1ed-guard0317-rescue-home --plan` adds the
+19 immutable Home desktop assets rendered from 87826fb to the 12 legacy
+maintenance paths. Every file must be unowned, single-linked, root-controlled,
+correctly permissioned and byte-identical to its reviewed version. The two
+Readiness files and both version markers must be absent. The plan contains
+no executable transaction. The independent backup mode saves all 31 originals.
+
+For an offline integration test, build both tools revisions and both Home
+desktop revisions described above, then run
+`archlinux/updates/test-preview-plan.sh /absolute/path/to/test-packages`.
+The script reconstructs the preview from Git and uses a disposable
+network-disabled Arch container. It generates test trust inside that
+container only. The qualification script is intentionally excluded from
+every package and ISO. It accepts no production installation mode.
+
+The test checks the primary signer and signed checksums, inspects the archive
+members, requires trusted local package signatures and constrains pacman -U
+to a config with no sync repositories. Only the two explicit packages may
+appear in the plan. Pacman must resolve dependencies from installed packages
+and the pair itself. Only the 31 exact conflict paths are passed to pacman.
+The inventory, transaction state, installed file hashes, package versions
+and synthetic image record are checked across the local transaction. A
+pretransaction canary aborts on the installed boot hook's targets.
+
+The older updater has no operation lock. The test holds the new operation
+flock and reserves the older O_EXCL active pathname without locking that
+file, so the managed boot gate cannot interpret enrollment as authorization.
+That does not exclude an already running legacy process in its preflight,
+arbitrary concurrent root activity or power loss. The synthetic image is
+removed from managed state before exercising a separate normal signed
+interactive full upgrade. No physical firmware or signing key is involved.
+
+Production enrollment remains blocked pending a separately authenticated
+bootstrap and pinned release identity, verified key custody and repository
+configuration, exclusive offline maintenance, a recoverable interrupted
+migration protocol, and a managed Secure Boot VM trial that verifies the real
+EFI image before and after enrollment and exercises the next signed kernel
+upgrade and recovery. Do not copy the fixture onto a running installation.

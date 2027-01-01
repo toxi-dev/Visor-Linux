@@ -18,7 +18,8 @@ case "${1:-}" in
     "") ;;
     home|cybersecurity|cybersecurity-lab)
         cp "/packages/visor-desktop-$1-2027.01.01.2-1-any.pkg.tar.zst" "$w/"
-        cp "/packages/visor-desktop-$1-2027.01.01.3-1-any.pkg.tar.zst" "$repo/visor/" ;;
+        cp /packages/visor-desktop-*-2027.01.01.3-1-any.pkg.tar.zst "$repo/visor/"
+        printf 'ID=visor\nVARIANT_ID=%s\n' "$1" > /etc/os-release ;;
     *) exit 2 ;;
 esac
 for ver in 1 2; do
@@ -68,10 +69,25 @@ CONF
 repo-add -s -k "$fp" "$repo/visor/visor.db.tar.gz" "$repo/visor/"*.pkg.tar.zst
 repo-add -s -k "$fp" "$repo/arch/arch-fixture.db.tar.gz" "$repo/arch/"*.pkg.tar.zst
 chmod -R a+rX "$repo"
-pacman -U --noconfirm "$w/"*.pkg.tar.zst
+if [[ ${2:-} == enroll ]]; then
+    test "$1" = home
+    pacman -U --noconfirm "$w/visor-test-arch-package-1-1-any.pkg.tar.zst"
+    cp -R /fixture/usr/. /usr/
+    cp -R /fixture/etc/. /etc/
+    printf 'ID=visor\nVARIANT_ID=home\n' > /etc/os-release
+    cd "$w"
+    sha256sum visor-system-tools-*.pkg.tar.zst visor-desktop-home-*.pkg.tar.zst > SHA256SUMS
+    gpg --batch --detach-sign SHA256SUMS
+    python3 -IB /qualification/qualify-enrollment.py "$fp"
+else
+    pacman -U --noconfirm "$w/"*.pkg.tar.zst
+fi
 test "$(pacman -Q visor-system-tools | awk '{print $2}')" = 2027.01.01.2-1
 test "$(pacman -Q visor-test-arch-package | awk '{print $2}')" = 1-1
 runuser -u builder -- /usr/local/bin/visor-update --release | grep -F 'release 2027.01.01.2'
+if [[ -n ${1:-} ]]; then
+    runuser -u builder -- /usr/local/bin/visor-update --release | grep -F "desktop $1 · release 2027.01.01.2"
+fi
 cp /etc/pacman.conf "$w/original.conf"
 for weak in DatabaseOptional DatabaseNever DatabaseTrustAll; do
     sed "/^\[visor\]/,\$ s/^SigLevel = Required TrustedOnly$/& $weak/" "$w/original.conf" > /etc/pacman.conf
@@ -139,6 +155,7 @@ runuser -u builder -- /usr/local/bin/visor-update --check | grep -F 'No package 
 if [[ -n ${1:-} ]]; then
     grep -F "visor-desktop-$1 2027.01.01.2-1 -> 2027.01.01.3-1" "$w/check.log"
     test "$(cat /usr/share/visor/desktop-version)" = 2027.01.01.3-1
+    test "$(pacman -Qq | grep '^visor-desktop-')" = "visor-desktop-$1"
     pacman -Qkk "visor-desktop-$1"
     grep -F "property string edition: \"$1\"" /usr/share/visor/guide/Guide.qml
     test ! -e /usr/local/bin/visor-live
