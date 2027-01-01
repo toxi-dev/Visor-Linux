@@ -156,6 +156,25 @@ class TestUpdate(unittest.TestCase):
         self.assertIn("signing keys", self.output.getvalue())
         self.answer.assert_not_called()
 
+    def test_recovery_requires_managed_install_and_confirmation(self):
+        with TemporaryDirectory() as work, patch.object(updater,"SECURE_BOOT",Path(work)), patch.object(updater,"SECURE_CONFIG",Path(work)/"config"):
+            self.assertEqual(self.invoke("--repair"),1)
+            (Path(work)/"image.json").touch()
+            (Path(work)/"config").touch()
+            self.assertEqual(self.invoke("--repair"),0)
+            self.command.assert_not_called()
+            self.answer.return_value="yes"
+            self.command.return_value=self.success
+            self.assertEqual(self.invoke("--repair"),0)
+            self.command.assert_called_once_with(["/usr/bin/sudo","--","/usr/local/bin/visor-secure-update","--repair"])
+            self.command.reset_mock()
+            self.assertEqual(self.invoke("--resume"),0)
+            self.command.assert_called_once_with(["/usr/bin/sudo","--","/usr/local/bin/visor-secure-update"])
+            updater.LIVE.is_dir.return_value=True
+            self.command.reset_mock()
+            self.assertEqual(self.invoke("--repair"),1)
+            self.command.assert_not_called()
+
     def test_reject_options_paths_and_shell_input(self):
         for value in ("--noconfirm", "-d", "/tmp/file", "../pkg", "a;id", "two names", "A", ""):
             with self.subTest(value=value), self.assertRaises(SystemExit) as error:

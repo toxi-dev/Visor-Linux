@@ -2,6 +2,9 @@
 import importlib.machinery
 import importlib.util
 import pathlib
+import os
+import json
+from types import SimpleNamespace
 import tempfile
 import struct
 import unittest
@@ -39,4 +42,64 @@ class SecureUpdateTest(unittest.TestCase):
                     import os
                     os.close(fd)
                 with self.assertRaises(ValueError):m.gate()
+    def test_stale_marker_reused_but_live_marker_refused(self):
+        with tempfile.TemporaryDirectory() as d,patch.object(m,"ACTIVE",pathlib.Path(d)/"active"):
+            fd=m.authorize_update()
+            with self.assertRaises(BlockingIOError):m.authorize_update()
+            os.close(fd)
+            fd=m.authorize_update()
+            self.assertEqual(m.ACTIVE.read_text(),str(os.getpid()))
+            os.close(fd)
+            m.ACTIVE.unlink()
+            m.ACTIVE.symlink_to(pathlib.Path(d)/"victim")
+            with self.assertRaises(OSError):m.authorize_update()
+            self.assertFalse((pathlib.Path(d)/"victim").exists())
+
+    def test_journal_durable_transitions(self):
+        with tempfile.TemporaryDirectory() as d,patch.object(m,"STATE",pathlib.Path(d)),patch.object(m,"get_signer") as signer:
+            self.assertIsNone(m.journal_stage())
+            for stage in ("packages-running","packages-complete","verified"):
+                m.journal(stage)
+                self.assertEqual(m.journal_stage(),stage)
+                self.assertEqual((m.STATE/"update-transaction.json").stat().st_mode & 0o777,0o600)
+            self.assertEqual(signer.return_value.sync_dir.call_count,3)
+            (m.STATE/"update-transaction.json").write_text('{"stage":"untrusted","updated":1}')
+            with self.assertRaises(ValueError):m.journal_stage()
+
+    def test_existing_image_can_match_interrupted_pending_record(self):
+        with tempfile.TemporaryDirectory() as d,patch.object(m,"STATE",pathlib.Path(d)):
+            target=m.STATE/"visor.efi";target.write_bytes(b"fixture")
+            secure=SimpleNamespace(trusted=lambda p:p.stat(),digest=lambda p:"actual")
+            record={"target":str(target),"partition":"part","certificate":"cert","image":"actual"}
+            (m.STATE/"image.json").write_text(json.dumps(record|{"image":"old"}))
+            (m.STATE/"pending.json").write_text(json.dumps(record))
+            self.assertEqual(m.matching_record(secure,target,"part","cert"),record)
+            for identity,cert in (("other","cert"),("part","other")):
+                with self.assertRaises(ValueError):m.matching_record(secure,target,identity,cert)
+            (m.STATE/"pending.json").unlink()
+            with self.assertRaises(ValueError):m.matching_record(secure,target,"part","cert")
+
+    def test_repair_gates_completed_package_transaction(self):
+        # The repair path must return before touching disks with a missing or interrupted journal.
+        secure=SimpleNamespace(trusted=lambda p:None,RELEASE=SimpleNamespace(read_text=lambda:"ID=visor"),
+                               LIVE=SimpleNamespace(exists=lambda:False))
+        with tempfile.TemporaryDirectory() as d:
+            config=pathlib.Path(d)/"config";config.write_text(json.dumps(self.config()));config.chmod(0o600)
+            with patch.object(m,"CONFIG",config),patch.object(m,"PACMAN_LOCK",pathlib.Path(d)/"db.lck"),patch.object(m,"get_signer",return_value=secure),patch.object(m.os,"readlink",side_effect=["private","host"]),patch.object(m,"journal_stage",return_value="packages-running"),patch.object(m,"part") as part:
+                with self.assertRaisesRegex(ValueError,"No completed package transaction"):m.inside([],repair=True)
+                part.assert_not_called()
+
+    def test_check_pacman_integrity_before_re_sign(self):
+        with tempfile.TemporaryDirectory() as d,patch.object(m,"PACMAN_LOCK",pathlib.Path(d)/"db.lck"),patch.object(m,"command") as command,patch.object(m,"journal") as journal:
+            m.refresh_signed("/efi","key","cert")
+            self.assertEqual(command.call_args_list[0].args,("/usr/bin/pacman","-Dk"))
+            self.assertEqual(command.call_args_list[1].args[:2],("/usr/bin/pacman","-Qk"))
+            self.assertEqual(command.call_args_list[2].args[:2],(m.SIGNER,"install"))
+            journal.assert_called_once_with("verified")
+            command.reset_mock();journal.reset_mock()
+            import subprocess
+            command.side_effect=subprocess.CalledProcessError(1,"pacman")
+            with self.assertRaises(subprocess.CalledProcessError):m.refresh_signed("/efi","key","cert")
+            command.assert_called_once_with("/usr/bin/pacman","-Dk")
+            journal.assert_not_called()
 if __name__=="__main__":unittest.main()

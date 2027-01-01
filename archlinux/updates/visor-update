@@ -20,6 +20,7 @@ CYPHRA = Path("/opt/Cyphra/cyphra")
 CMDLINE = Path("/proc/cmdline")
 LOCK = Path("/var/lib/pacman/db.lck")
 SECURE_BOOT = Path("/var/lib/visor/secure-boot")
+SECURE_CONFIG = Path("/etc/visor/secure-boot-auto.json")
 
 
 class UpdateError(Exception):
@@ -110,6 +111,19 @@ def update(args):
     if live and "systemd.mask=NetworkManager.service" in CMDLINE.read_text().split():
         raise UpdateError("Offline boot selected. Restart with the regular live option to use package mirrors.")
 
+    managed = not live and any((SECURE_BOOT / name).is_file() for name in ("image.json", "pending.json"))
+    if args.resume or args.repair:
+        if not managed or not SECURE_CONFIG.is_file():
+            raise UpdateError("Recovery requires an installed, automatically managed Secure Boot image.")
+        if not sys.stdin.isatty() or not sys.stdout.isatty() or LOCK.exists():
+            raise UpdateError("Use an interactive terminal after other package transactions finish.")
+        if input("Continue recovery? [y/N] ").strip().lower() not in ("y", "yes"):
+            return 0
+        command = ["/usr/bin/sudo", "--", "/usr/local/bin/visor-secure-update"]
+        if args.repair: command.append("--repair")
+        if subprocess.run(command).returncode:
+            raise UpdateError("Recovery failed. Do not restart. Review the error above.")
+        return 0
     require_signed_packages()
     packages = ["--needed", "--", *args.install] if args.install else []
     if args.install:
@@ -133,7 +147,6 @@ def update(args):
     if input("Continue to pacman? [y/N] ").strip().lower() not in ("y", "yes"):
         print("Cancelled before any system changes.")
         return 0
-    managed = not live and any((SECURE_BOOT / name).is_file() for name in ("image.json", "pending.json"))
     if managed:
         print("Managed Secure Boot image · the secure updater verifies and re-signs the image.")
         result = subprocess.run(["/usr/bin/sudo", "--", "/usr/local/bin/visor-secure-update",
@@ -141,8 +154,10 @@ def update(args):
     else:
         result = subprocess.run(["/usr/bin/sudo", "--", PACMAN, "-Syu", *packages])
     if result.returncode:
-        raise UpdateError("The transaction was cancelled or failed. Review pacman's messages above.\n"
-                          "Resolve any errors and retry a full upgrade. Keep signature checks enabled.")
+        raise UpdateError("The transaction was cancelled or failed. Review pacman's messages above.\n" +
+                          ("If the package transaction succeeded but signing failed, run visor-update --repair. "
+                           "After an interrupted package transaction, run visor-update --resume. Do not restart." if managed else
+                           "Resolve any errors and retry a full upgrade. Keep signature checks enabled."))
     if live:
         print("Live changes last only until restart.")
     elif managed:
@@ -156,6 +171,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="list pending updates without elevation")
+    mode.add_argument("--resume", action="store_true", help="resume an interrupted managed full upgrade")
+    mode.add_argument("--repair", action="store_true", help="finish signing after a completed managed upgrade")
     mode.add_argument("--install", type=package_name, nargs="+", metavar="PACKAGE",
                       help="add repository packages in the full upgrade transaction")
     parser.add_argument("--desktop", action="store_true", help="wait for Enter before closing the terminal")

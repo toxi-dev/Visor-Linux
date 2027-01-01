@@ -13,13 +13,13 @@ import tarfile
 import tempfile
 
 
-VERSION = "0.3.16"
+VERSION = "0.3.17"
 BUNDLE = f"ThreatIntercept-Guard-{VERSION}-Linux-x64"
 URL = f"https://github.com/toxi-dev/ThreatIntercept-Guard/releases/download/v{VERSION}/{BUNDLE}-standalone.tar.gz"
-SIZE = 29478309
-SHA256 = "bdd87924fad3dbe26e694f5e1a9c3677b3a7763dbce59abbf55262e0787e3757"
+SIZE = 29476788
+SHA256 = "fb4c649e1917779dab24f06b3e991d41e35fdd3d85114ae73748bc5e83f11545"
 PROGRAM = "ThreatInterceptGuard"
-PROGRAM_SHA256 = "1214f90db7ab2d694ba199d581e1e60c191562c40626563ff1a8ce2ebf24b7fd"
+PROGRAM_SHA256 = "9c08ddbfd195b7a0bacfef7c3762dbd2860e9c318b1343664bc09096a549a015"
 BASE = Path.home() / ".local/share/visor-guard"
 CMDLINE = Path("/proc/cmdline")
 LIVE = Path("/run/archiso/airootfs")
@@ -143,6 +143,9 @@ def run(remove=False):
     program = folder / PROGRAM
     if program.is_symlink() or not program.is_file() or digest(program) != PROGRAM_SHA256:
         raise ValueError("Guard executable changed. Remove the app from its shortcut and download it again.")
+    # Use Visor/Arch system trust with the frozen Ubuntu Python/OpenSSL runtime.
+    os.environ["SSL_CERT_FILE"] = "/etc/ssl/certs/ca-certificates.crt"
+    os.environ["SSL_CERT_DIR"] = "/etc/ssl/certs"
     os.chdir(folder)
     os.execl(program, str(program))
 

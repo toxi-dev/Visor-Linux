@@ -11,6 +11,7 @@ import re
 import shutil
 import stat
 import struct
+import time
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,8 @@ import uuid
 STATE = Path("/var/lib/visor/secure-boot")
 CONFIG = Path("/etc/visor/secure-boot-auto.json")
 ACTIVE = Path("/run/visor-secure-update.active")
+OPERATION = Path("/run/visor-secure-update.lock")
+PACMAN_LOCK = Path("/var/lib/pacman/db.lck")
 SIGNER = Path("/usr/local/bin/visor-secure-boot")
 UUID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 PKG = re.compile(r"[a-z0-9][a-z0-9@._+-]*")
@@ -79,11 +82,86 @@ def gate():
     except (OSError,ValueError):
         raise ValueError("Managed Secure Boot image: use visor-update to update and re-sign it safely.")
 
+def lock_file(path):
+    fd=os.open(path,os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600)
+    try:
+        info=os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and info.st_uid==0
+                and stat.S_IMODE(info.st_mode)==0o600 and info.st_nlink==1,
+                "Invalid secure update lock.")
+        fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
 def authorize_update():
-    fd=os.open(ACTIVE,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
-    fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
-    os.write(fd,str(os.getpid()).encode());os.fsync(fd)
-    return fd
+    # A prior process may have died without unlinking its /run marker.
+    # Reuse only a validated regular file whose exclusive lock we acquire.
+    fd=lock_file(ACTIVE)
+    try:
+        os.ftruncate(fd,0)
+        os.write(fd,str(os.getpid()).encode());os.fsync(fd)
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+def journal(stage):
+    require(stage in {"packages-running","packages-complete","verified"},"Invalid update stage.")
+    target=STATE/"update-transaction.json"
+    if target.exists() or target.is_symlink():get_signer().trusted(target)
+    with tempfile.NamedTemporaryFile(dir=STATE,mode="w",delete=False) as out:
+        tmp=Path(out.name)
+        try:
+            json.dump({"stage":stage,"updated":int(time.time())},out)
+            out.flush();os.fchmod(out.fileno(),0o600);os.fsync(out.fileno())
+            os.replace(tmp,target)
+            get_signer().sync_dir(STATE)
+        finally:tmp.unlink(missing_ok=True)
+
+def journal_stage():
+    target=STATE/"update-transaction.json"
+    if not target.exists() and not target.is_symlink():return None
+    get_signer().trusted(target)
+    record=json.loads(target.read_text())
+    require(set(record)=={"stage","updated"} and type(record["updated"]) is int
+            and record["stage"] in {"packages-running","packages-complete","verified"},
+            "Invalid update recovery journal.")
+    return record["stage"]
+
+def matching_record(secure,target,identity,certificate):
+    # A valid pending record may describe the newly published image after
+    # a crash. Never accept an absent, unrecorded or changed signed image.
+    require(target.is_file() and secure.trusted(target).st_size,"Managed signed image missing.")
+    actual=secure.digest(target)
+    for name in ("image.json","pending.json"):
+        path=STATE/name
+        if not path.exists() and not path.is_symlink():continue
+        secure.trusted(path)
+        record=json.loads(path.read_text())
+        if (record.get("target")==str(target) and record.get("partition")==identity
+                and record.get("certificate")==certificate and record.get("image")==actual):
+            return record
+    raise ValueError("Existing signed image does not match the recorded EFI partition and certificate.")
+
+def package_policy():
+    policy=command("/usr/bin/pacman-conf",capture=True).decode()
+    require({line.split()[-1] for line in policy.splitlines() if line.startswith("SigLevel = Package")}
+            =={"PackageRequired","PackageTrustedOnly"},"Trusted package signatures required.")
+
+def verify_package_state():
+    require(not PACMAN_LOCK.exists(),"Wait for the package transaction to finish.")
+    command("/usr/bin/pacman","-Dk")
+    command("/usr/bin/pacman","-Qk","linux","systemd","mkinitcpio","systemd-ukify","sbsigntools")
+    require(not PACMAN_LOCK.exists(),"A package transaction has started.")
+
+def refresh_signed(esp,key,cert):
+    verify_package_state()
+    command(SIGNER,"install","--esp",esp,"--key",key,"--cert",cert)
+    command(SIGNER,"status","--check")
+    journal("verified")
+    print("Verified and refreshed the signed Visor boot image. Restart only after this success.")
 
 def get_signer():
     loader=importlib.machinery.SourceFileLoader("visor_secure_boot",str(SIGNER))
@@ -100,7 +178,7 @@ def part(id,kind):
             "Unexpected signing partition identity.")
     return dev
 
-def inside(packages, check_only=False):
+def inside(packages, check_only=False, repair=False):
     require(os.readlink("/proc/self/ns/mnt")!=os.readlink("/proc/1/ns/mnt"),
             "A private mount namespace is required.")
     secure=get_signer()
@@ -109,18 +187,20 @@ def inside(packages, check_only=False):
     cfg=config_data(json.loads(CONFIG.read_text()))
     require("ID=visor" in secure.RELEASE.read_text().splitlines() and not secure.LIVE.exists(),
             "Use this command on installed Visor only.")
-    require(not (STATE/"pending.json").exists() and (STATE/"image.json").is_file(),
-            "Review the interrupted or missing signed image first.")
+    require(not PACMAN_LOCK.exists(),"Wait for the package transaction to finish.")
+    operation_stage=journal_stage()
+    if repair:
+        require(operation_stage=="packages-complete",
+                "No completed package transaction awaits signing. Run visor-update --resume for a full trusted upgrade.")
+    elif check_only:
+        require(operation_stage!="packages-running","Interrupted package transaction: run visor-update --resume before restarting.")
     root,esp,_=secure.layout(secure.FSTAB.read_text())
-    record=json.loads((STATE/"image.json").read_text())
-    require(record["partition"]==cfg["esp_partuuid"] and record["certificate"]==cfg["certificate_sha256"],
-            "Signing configuration does not match the existing UKI.")
     keydev=part(cfg["key_partuuid"],"btrfs");espdev=part(cfg["esp_partuuid"],"vfat")
     require(keydev!=espdev and keydev!=Path(command("/usr/bin/findmnt","-no","SOURCE","/",capture=True).decode().strip()),
             "Signing key partition must be separate.")
     with tempfile.TemporaryDirectory(prefix="visor-signing-",dir="/run") as folder:
         folder=Path(folder)
-        command("/usr/bin/mount","-t","btrfs","-o","ro,nologreplay,subvolid=5,nodev,nosuid,noexec",keydev,folder)
+        command("/usr/bin/mount","-t","btrfs","-o","ro,rescue=nologreplay,subvolid=5,nodev,nosuid,noexec",keydev,folder)
         try:
             esp.mkdir(exist_ok=True)
             secure.trusted(esp,directory=True)
@@ -133,32 +213,38 @@ def inside(packages, check_only=False):
             _,identity,target=secure.destination(esp)
             require(identity==cfg["esp_partuuid"],"EFI partition mismatch.")
             secure.credentials(key,cert,esp)
-            require(secure.digest(cert)==record["certificate"] and secure.digest(target)==record["image"],
-                    "Existing signed image or certificate changed.")
+            require(secure.digest(cert)==cfg["certificate_sha256"],"Signing certificate changed.")
+            record=matching_record(secure,target,identity,cfg["certificate_sha256"])
             der=command("/usr/bin/openssl","x509","-in",cert,"-outform","DER",capture=True)
             raw=(secure.EFI/"efivars/db-d719b2cb-3d3a-4596-a3bc-dad00e67656f").read_bytes()
             require(enrolled_certificate(der,raw[4:]),"Owner certificate is not enrolled in firmware.")
             public_key=command("/usr/bin/openssl","pkey","-in",key,"-pubout",capture=True)
             cert_key=command("/usr/bin/openssl","x509","-in",cert,"-pubkey","-noout",capture=True)
             require(public_key==cert_key,"Signing key and certificate disagree.")
-            if Path("/usr/bin/sbverify").is_file():
-                command("/usr/bin/sbverify","--cert",cert,target)
+            require(Path("/usr/bin/sbverify").is_file(),"Install the trusted signing tools before managed updates.")
+            command("/usr/bin/sbverify","--cert",cert,target)
             require(shutil.disk_usage(esp).free>target.stat().st_size*2+(32<<20),
                     "Insufficient EFI space for a safely staged signed image.")
             if check_only:
                 print("Secure update preflight passed. The owner key, signed image, firmware trust and EFI space are valid.")
+                if operation_stage=="packages-complete" or (STATE/"pending.json").exists():
+                    print("An earlier update needs signing review before restarting.")
+                return
+            package_policy()
+            if repair:
+                refresh_signed(esp,key,cert)
                 return
             # Keep a verified copy outside the ESP; never overwrite another OS boot loader.
             backup=STATE/"previous.efi"; staged=STATE/".previous.efi.tmp"
-            if backup.exists(): secure.trusted(backup)
-            require(not staged.exists(),"Review an interrupted backup first.")
+            if backup.exists() or backup.is_symlink(): secure.trusted(backup)
+            if staged.exists() or staged.is_symlink():
+                secure.trusted(staged)
+                staged.unlink() # only our abandoned staged copy; the recorded image is still verified
             with target.open("rb") as src,staged.open("xb") as out:
                 shutil.copyfileobj(src,out);out.flush();os.fsync(out.fileno())
             require(secure.digest(staged)==record["image"],"Backup did not verify.")
             os.replace(staged,backup);secure.sync_dir(STATE)
-            policy=command("/usr/bin/pacman-conf",capture=True).decode()
-            require({line.split()[-1] for line in policy.splitlines() if line.startswith("SigLevel = Package")}
-                    =={"PackageRequired","PackageTrustedOnly"},"Trusted package signatures required.")
+            journal("packages-running")
             gate_fd=authorize_update()
             try:
                 wanted=list(dict.fromkeys(["systemd-ukify","sbsigntools",*packages]))
@@ -166,16 +252,17 @@ def inside(packages, check_only=False):
             finally:
                 ACTIVE.unlink(missing_ok=True)
                 os.close(gate_fd)
-            command(SIGNER,"install","--esp",esp,"--key",key,"--cert",cert)
-            command(SIGNER,"status","--check")
-            print("Verified and refreshed the signed Visor boot image. Restart only after this success.")
+            journal("packages-complete")
+            refresh_signed(esp,key,cert)
         finally:
             command("/usr/bin/umount",folder)
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__,allow_abbrev=False)
     parser.add_argument("--gate",action="store_true")
-    parser.add_argument("--check",action="store_true",help="verify signing readiness without upgrading")
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument("--check",action="store_true",help="verify signing readiness without upgrading")
+    mode.add_argument("--repair",action="store_true",help="finish signing after a recorded successful package transaction")
     parser.add_argument("--inside",action="store_true",help=argparse.SUPPRESS)
     parser.add_argument("packages",nargs="*")
     args=parser.parse_args()
@@ -183,11 +270,15 @@ def main():
     os.umask(0o077)
     require(all(PKG.fullmatch(p) for p in args.packages),"Only repository package names are accepted.")
     if args.gate:
-        require(not args.inside and not args.check and not args.packages,"Invalid gate arguments.");gate();return
-    require(not args.check or not args.packages,"Preflight cannot include package changes.")
-    if args.inside:inside(args.packages,args.check);return
+        require(not args.inside and not args.check and not args.repair and not args.packages,"Invalid gate arguments.");gate();return
+    require(not (args.check or args.repair) or not args.packages,"Preflight and repair cannot include package changes.")
+    if args.inside:
+        fd=lock_file(OPERATION)
+        try:inside(args.packages,args.check,args.repair)
+        finally:os.close(fd)
+        return
     require(managed(),"No managed Secure Boot image found.")
-    opts=["--inside"] + (["--check"] if args.check else [])
+    opts=["--inside"] + (["--check"] if args.check else ["--repair"] if args.repair else [])
     command("/usr/bin/unshare","--mount","--propagation","private",Path(__file__).resolve(),*opts,"--",*args.packages)
 
 if __name__=="__main__":

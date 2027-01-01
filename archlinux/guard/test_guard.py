@@ -30,6 +30,7 @@ class GuardTests(unittest.TestCase):
         self.enterContext(patch.object(os, "geteuid", return_value=1000))
         self.enterContext(patch.object(os, "umask"))
         self.enterContext(patch.object(os, "chdir"))
+        self.enterContext(patch.dict(os.environ, {}, clear=False))
         self.launch = self.enterContext(patch.object(os, "execl"))
         self.close = self.enterContext(patch.object(subprocess, "run"))
         self.close.return_value = subprocess.CompletedProcess([], 0, stdout="false")
@@ -90,6 +91,8 @@ class GuardTests(unittest.TestCase):
         self.app.CMDLINE.write_text("systemd.mask=NetworkManager.service")
         self.app.run()
         self.assertEqual(self.launch.call_count, 2)
+        self.assertEqual(os.environ["SSL_CERT_FILE"], "/etc/ssl/certs/ca-certificates.crt")
+        self.assertEqual(os.environ["SSL_CERT_DIR"], "/etc/ssl/certs")
         self.download.assert_called_once()
         (self.app.BASE / self.app.VERSION / self.app.PROGRAM).write_text("changed")
         with self.assertRaisesRegex(ValueError, "changed"):

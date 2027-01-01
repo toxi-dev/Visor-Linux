@@ -24,12 +24,12 @@ download. The application stores its own settings separately.
 Close Guard and stop any monitoring you enabled before removing it.
 Right-click its shortcut and select **Remove downloaded app** or run
 `visor-guard --remove`. Confirm removal of the application directory
-`~/.local/share/visor-guard/0.3.16/`. Separate settings, engine data,
+`~/.local/share/visor-guard/0.3.17/`. Separate settings, engine data,
 saved reports and quarantine remain. Reopen the shortcut to reinstall.
 
 ## Verification and maintenance
 
-The [launcher](visor-guard) pins the [0.3.16 standalone archive](https://github.com/toxi-dev/ThreatIntercept-Guard/releases/tag/v0.3.16).
+The [launcher](visor-guard) pins the [0.3.17 standalone archive](https://github.com/toxi-dev/ThreatIntercept-Guard/releases/tag/v0.3.17).
 Before extraction it checks the package size and SHA-256, accepts only
 ordinary files and directories inside the expected bundle, and checks
 the GUI executable again before each launch.

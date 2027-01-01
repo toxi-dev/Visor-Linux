@@ -105,6 +105,17 @@ transaction including the signing tools, and generates and verifies the new UKI
 after pacman exits. A pretransaction hook refuses direct boot-affecting pacman
 updates while the automatic configuration is active. The private key is never
 copied. Failure stops the updater; do not reboot until the signed image is current.
+The updater records its package transaction state durably, so a failed signing
+step can be retried without repeating an already completed package transaction.
+Use `visor-update --resume` after an interrupted package transaction (this runs
+a full trusted upgrade even when the ordinary package check finds no updates).
+Use `visor-update --repair` only after a recorded successful package transaction
+whose signing step failed. Repair checks the package database and boot package
+file presence, verifies the existing recorded signed image and firmware
+certificate, and signs the current boot inputs. It does not roll back packages
+or accept unrecorded EFI images. If repair fails, do not restart; review the
+package and signing errors. The last verified UKI is retained outside the ESP.
+These recovery options never alter firmware keys or another OS loader.
 This is experimental, not a guarantee of successful boot after every upgrade.
 Without configuration, manually managed owners must continue to re-sign after
 updates, and `visor-update` will ask them to set up the secure updater.
