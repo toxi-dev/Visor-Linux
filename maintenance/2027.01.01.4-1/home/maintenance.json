@@ -1,0 +1,25 @@
+{
+  "artifacts": {
+    "03-visor-release.hook": "9fbbfe4a3d0f5913ceaf3e26f1cb42e229910c2a03e3372741f364c330157d9c",
+    "audit-preview.py": "fa9c949102eae5b5a66f719c5374750bbed08c605c4099a0cb688b9a1e1e97ea",
+    "enrollment.py": "e8174ca64f29f48920af93c43405ee384d9c840f50942c816d42804da8cf60b2",
+    "maintenance-kit.py": "9be00c0cbdad0334ae2706968dd2a0a77b063b439b1ab4c032b6f11d14c9d39f",
+    "maintenance-kit.py.sig": "d35ae55675bdc2f0dddc3e99327dd7b0a99153d682bac036489953c9d90b76ba",
+    "release-manifest.json": "3240e5a6a6a72c238b49e86ca24365bcc8cd271ccb6a538b1b397d4f34139a1c",
+    "release-manifest.json.sig": "573004bb29825703014508f8df5ab1af40838d3d275c09a42e54057f61d43c17",
+    "release-pin.py": "ba45d195c7633cfcf4004b859ab92cfc4915121468f3e22cae8cfb7de93d79c2",
+    "visor-desktop-home-2027.01.01.4-1-any.pkg.tar.zst": "157b9c992abec23d79dc926c450c6cf11ee5baa4c3bf3dcd75009609fb6b6aa3",
+    "visor-desktop-home-2027.01.01.4-1-any.pkg.tar.zst.sig": "a2773b1a453f9cfa050c66c252eb927e5b62acc9bb98f2384ea10711e20878a6",
+    "visor-system-tools-2027.01.01.4-1-any.pkg.tar.zst": "ea17efac5473f36b3c2d67fa4839fd02e12bf993e4349454e186709a0ec07325",
+    "visor-system-tools-2027.01.01.4-1-any.pkg.tar.zst.sig": "583bfb11ba5629858d2ceec7573a5574ad9f6b877f84587645f441cebb8381ec",
+    "visor.db": "9b366070a7c539236e24b0e4e689a992329f5259cdec16ab717a8c143019e856",
+    "visor.db.sig": "1369d2cc1a9ca0c229cb27a7fb7833eac7d5301e17cf08fb93ca42efb1346bf5"
+  },
+  "edition": "home",
+  "execute": false,
+  "primary": "598152B71A3929B2B914F6DB86CC2FD3CD07E366",
+  "schema": 1,
+  "source": "39e567de5cc835a73b2575e8d8cb0d40b49f8992",
+  "url": "https://toxi-dev.github.io/Visor-Linux/repo/x86_64",
+  "version": "2027.01.01.4-1"
+}

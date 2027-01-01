@@ -1,0 +1,111 @@
+{
+  "artifacts": {
+    "visor-desktop-cybersecurity-2027.01.01.4-1-any.pkg.tar.zst": {
+      "sha256": "9c9a136809457c94088b4a63de58c548aafb5f3a9a24fbca9e4938f30c2c1af4",
+      "size": 23209
+    },
+    "visor-desktop-cybersecurity-2027.01.01.4-1-any.pkg.tar.zst.sig": {
+      "sha256": "e6f7850eaed4850eceaac323c0275baeca789870174629bd5629d333f7b5a062",
+      "size": 119
+    },
+    "visor-desktop-cybersecurity-lab-2027.01.01.4-1-any.pkg.tar.zst": {
+      "sha256": "9ce8e5f011db4fba91adad4a1dd6d52cb909b7dfb303591ae69d687bbf8b208e",
+      "size": 23210
+    },
+    "visor-desktop-cybersecurity-lab-2027.01.01.4-1-any.pkg.tar.zst.sig": {
+      "sha256": "e9276f40f6ed6eec808cd2ba266cc1f2becf548e8b262feda529369be2abc35b",
+      "size": 119
+    },
+    "visor-desktop-home-2027.01.01.4-1-any.pkg.tar.zst": {
+      "sha256": "157b9c992abec23d79dc926c450c6cf11ee5baa4c3bf3dcd75009609fb6b6aa3",
+      "size": 23163
+    },
+    "visor-desktop-home-2027.01.01.4-1-any.pkg.tar.zst.sig": {
+      "sha256": "a2773b1a453f9cfa050c66c252eb927e5b62acc9bb98f2384ea10711e20878a6",
+      "size": 119
+    },
+    "visor-drive-map-2027.01.01.4-1-any.pkg.tar.zst": {
+      "sha256": "02cb1047ee10d0f8fe8da77e75f0624e247fb012b94f5db0d7f4eed2b883e783",
+      "size": 9070
+    },
+    "visor-drive-map-2027.01.01.4-1-any.pkg.tar.zst.sig": {
+      "sha256": "4b45282b51839b49069fdb5505f8e4781fb960f47716a37e9b7bce3b16f2153f",
+      "size": 119
+    },
+    "visor-release-key.asc": {
+      "sha256": "0f937b05535bb287f0d41eebf4a1b07ad55028180c4fc0a475be4303a235b78b",
+      "size": 803
+    },
+    "visor-system-tools-2027.01.01.4-1-any.pkg.tar.zst": {
+      "sha256": "ea17efac5473f36b3c2d67fa4839fd02e12bf993e4349454e186709a0ec07325",
+      "size": 33816
+    },
+    "visor-system-tools-2027.01.01.4-1-any.pkg.tar.zst.sig": {
+      "sha256": "583bfb11ba5629858d2ceec7573a5574ad9f6b877f84587645f441cebb8381ec",
+      "size": 119
+    },
+    "visor.db": {
+      "sha256": "9b366070a7c539236e24b0e4e689a992329f5259cdec16ab717a8c143019e856",
+      "size": 1612
+    },
+    "visor.db.sig": {
+      "sha256": "1369d2cc1a9ca0c229cb27a7fb7833eac7d5301e17cf08fb93ca42efb1346bf5",
+      "size": 119
+    },
+    "visor.db.tar.gz": {
+      "sha256": "9b366070a7c539236e24b0e4e689a992329f5259cdec16ab717a8c143019e856",
+      "size": 1612
+    },
+    "visor.db.tar.gz.sig": {
+      "sha256": "1369d2cc1a9ca0c229cb27a7fb7833eac7d5301e17cf08fb93ca42efb1346bf5",
+      "size": 119
+    },
+    "visor.files": {
+      "sha256": "698087dc096b33f303c218ac4b71db1b038eb3a4984ae225b2eacb6f336a940e",
+      "size": 2276
+    },
+    "visor.files.sig": {
+      "sha256": "2221ad49edffc8c73dedc2076c1677d6367bddebced1516a761064d3a8a7cd80",
+      "size": 119
+    },
+    "visor.files.tar.gz": {
+      "sha256": "698087dc096b33f303c218ac4b71db1b038eb3a4984ae225b2eacb6f336a940e",
+      "size": 2276
+    },
+    "visor.files.tar.gz.sig": {
+      "sha256": "2221ad49edffc8c73dedc2076c1677d6367bddebced1516a761064d3a8a7cd80",
+      "size": 119
+    }
+  },
+  "created_utc": "2027-01-01T11:03:34.226278+00:00",
+  "packages": {
+    "visor-desktop-cybersecurity-2027.01.01.4-1-any.pkg.tar.zst": {
+      "name": "visor-desktop-cybersecurity",
+      "sha256": "9c9a136809457c94088b4a63de58c548aafb5f3a9a24fbca9e4938f30c2c1af4",
+      "version": "2027.01.01.4-1"
+    },
+    "visor-desktop-cybersecurity-lab-2027.01.01.4-1-any.pkg.tar.zst": {
+      "name": "visor-desktop-cybersecurity-lab",
+      "sha256": "9ce8e5f011db4fba91adad4a1dd6d52cb909b7dfb303591ae69d687bbf8b208e",
+      "version": "2027.01.01.4-1"
+    },
+    "visor-desktop-home-2027.01.01.4-1-any.pkg.tar.zst": {
+      "name": "visor-desktop-home",
+      "sha256": "157b9c992abec23d79dc926c450c6cf11ee5baa4c3bf3dcd75009609fb6b6aa3",
+      "version": "2027.01.01.4-1"
+    },
+    "visor-drive-map-2027.01.01.4-1-any.pkg.tar.zst": {
+      "name": "visor-drive-map",
+      "sha256": "02cb1047ee10d0f8fe8da77e75f0624e247fb012b94f5db0d7f4eed2b883e783",
+      "version": "2027.01.01.4-1"
+    },
+    "visor-system-tools-2027.01.01.4-1-any.pkg.tar.zst": {
+      "name": "visor-system-tools",
+      "sha256": "ea17efac5473f36b3c2d67fa4839fd02e12bf993e4349454e186709a0ec07325",
+      "version": "2027.01.01.4-1"
+    }
+  },
+  "schema": 1,
+  "signing_primary_fingerprint": "598152B71A3929B2B914F6DB86CC2FD3CD07E366",
+  "source_commit": "39e567de5cc835a73b2575e8d8cb0d40b49f8992"
+}
