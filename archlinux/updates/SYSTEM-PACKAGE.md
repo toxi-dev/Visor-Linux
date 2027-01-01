@@ -239,3 +239,7 @@ before enabling normal updates. Keep a tested recovery image, define
 signed key rotation and rollback policy and qualify actual power loss,
 including interruption during package extraction. No production key or
 public repository is configured by these fixtures.
+
+See [Home maintenance kits](MAINTENANCE.md) for detached signatures,
+independent trust, offline verification and mixed-transaction rescue.
+The inspection workflow cannot enable physical enrollment.
