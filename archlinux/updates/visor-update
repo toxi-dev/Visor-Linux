@@ -60,6 +60,59 @@ def describe(version):
     return f"Visor system tools release {release} · pacman build {revision} (tools only, not the entire ISO)"
 
 
+DESKTOP_MARKER = Path("/usr/share/visor/desktop-version")
+RELEASE = Path("/etc/os-release")
+EDITIONS = {"home", "cybersecurity", "cybersecurity-lab"}
+
+
+def installed_desktop():
+    result = subprocess.run([PACMAN, "-Q"], capture_output=True, text=True,
+                            env={"PATH": "/usr/bin", "LC_ALL": "C"})
+    rows = [line.split() for line in result.stdout.splitlines() if line.startswith("visor-desktop-")]
+    if result.returncode or not result.stdout.strip():
+        raise UpdateError("Cannot read the installed desktop package inventory.")
+    if not rows and not os.path.lexists(DESKTOP_MARKER):
+        return {}
+    variants = [line[11:] for line in RELEASE.read_text().splitlines() if line.startswith("VARIANT_ID=")]
+    if (len(variants) != 1 or variants[0] not in EDITIONS or len(rows) != 1 or len(rows[0]) != 2
+            or rows[0][0] != "visor-desktop-" + variants[0] or not VERSION.fullmatch(rows[0][1])
+            or DESKTOP_MARKER.is_symlink() or not DESKTOP_MARKER.is_file()
+            or DESKTOP_MARKER.stat().st_size > 128
+            or DESKTOP_MARKER.read_bytes() != (rows[0][1] + "\n").encode()):
+        raise UpdateError("Check desktop package, installed VARIANT_ID and desktop-version. Expected one matching edition.")
+    return dict(rows)
+
+
+def enrollment():
+    tools = installed_release()
+    desktop = installed_desktop()
+    if desktop and not tools:
+        raise UpdateError("Packaged desktop without native Visor tools. Check package ownership.")
+    return ({TOOLS: tools} if tools else {}) | desktop
+
+
+def report(installed):
+    print(describe(installed.get(TOOLS)))
+    for name, version in installed.items():
+        if name != TOOLS:
+            release, build = VERSION.fullmatch(version).groups()
+            print(f"Visor desktop {name.removeprefix('visor-desktop-')} · release {release} · pacman build {build}")
+            return
+    print("Visor desktop assets · unpackaged preview")
+
+
+def confirm_upgrade(expected, actual):
+    for name, version in expected.items():
+        if actual.get(name) == version:
+            continue
+        comparison = None
+        if name in actual:
+            comparison = subprocess.run(["/usr/bin/vercmp", actual[name], version],
+                                        capture_output=True, text=True)
+        if not comparison or comparison.returncode or comparison.stdout.strip() != "1":
+            raise UpdateError(f"{name} did not reach the reviewed release. Check the final pacman transaction.")
+
+
 def release_policy(config, installed):
     """Require an explicit signed Visor database even when Arch uses DatabaseOptional."""
     repos = {}
@@ -86,18 +139,20 @@ def release_policy(config, installed):
     if installed:
         import fnmatch
         for line in repos.get("options", []):
-            if line.startswith("IgnorePkg = ") and any(fnmatch.fnmatchcase(TOOLS, p) for p in line.split()[2:]):
-                raise UpdateError("Remove the Visor tools exclusion from IgnorePkg before updating.")
+            if line.startswith("IgnorePkg = ") and any(
+                    fnmatch.fnmatchcase(name, p) for p in line.split()[2:]
+                    for name in (installed if isinstance(installed, dict) else [TOOLS])):
+                raise UpdateError("Remove the Visor package exclusion from IgnorePkg before updating.")
 
 
-def candidate(database, installed, env):
+def candidate(database, installed, env, name=TOOLS):
     result = subprocess.run([PACMAN, "--dbpath", database, "-Sl"], env=env,
                             text=True, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
     versions = [(fields[0], fields[2]) for line in result.stdout.splitlines()
-                if len(fields := line.split()) >= 3 and fields[1] == TOOLS]
+                if len(fields := line.split()) >= 3 and fields[1] == name]
     if (result.returncode or len(versions) != 1 or versions[0][0] != "visor"
             or not VERSION.fullmatch(versions[0][1])):
-        raise UpdateError("No unambiguous Visor tools release in the refreshed signed repository.")
+        raise UpdateError("No unambiguous Visor package release in the refreshed signed repository.")
     available = versions[0][1]
     comparison = subprocess.run(["/usr/bin/vercmp", available, installed], text=True,
                                 capture_output=True, env=env)
@@ -106,7 +161,7 @@ def candidate(database, installed, env):
     order = int(comparison.stdout)
     if order < 0:
         raise UpdateError("The Visor mirror is older than the installed release. Check the mirror before updating.")
-    print(f"Visor tools · installed {installed} · signed repository {available}")
+    print(f"{name} · installed {installed} · signed repository {available}")
     return available
 
 
@@ -123,7 +178,7 @@ def require_signed_packages(installed=None):
                           "Review the SigLevel settings in /etc/pacman.conf.")
 
 
-def preview(packages, live, check_only, installed=None):
+def preview(packages, live, check_only, installed=None, expected_versions=None):
     """Use a fresh database for both the update list and the transaction preview."""
     with tempfile.TemporaryDirectory(prefix="visor-update-", dir="/tmp") as database:
         env = dict(os.environ, PATH="/usr/bin", CHECKUPDATES_DB=database)
@@ -133,12 +188,16 @@ def preview(packages, live, check_only, installed=None):
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True,
         )
         if installed and result.returncode in (0, 2):
-            available = candidate(database, installed, env)
-            expected = f"{TOOLS} {installed} -> {available}"
-            related = [line for line in result.stdout.splitlines() if line.split()[:1] == [TOOLS]]
-            if ((available != installed and (result.returncode == 2 or related != [expected]))
-                    or (available == installed and related)):
-                raise UpdateError("Visor tools release missing from the full upgrade. Check package exclusions.")
+            releases = installed if isinstance(installed, dict) else {TOOLS: installed}
+            for name, version in releases.items():
+                available = candidate(database, version, env, name)
+                expected = f"{name} {version} -> {available}"
+                related = [line for line in result.stdout.splitlines() if line.split()[:1] == [name]]
+                if ((available != version and (result.returncode == 2 or related != [expected]))
+                        or (available == version and related)):
+                    raise UpdateError(f"{name} missing from the full upgrade. Check package exclusions.")
+                if expected_versions is not None:
+                    expected_versions[name] = available
         if result.returncode == 2:
             print("No package updates found.")
             if not packages:
@@ -184,7 +243,7 @@ def preview(packages, live, check_only, installed=None):
 
 def update(args):
     if args.release:
-        print(describe(installed_release()))
+        report(enrollment())
         return 0
     if os.geteuid() == 0:
         raise UpdateError("Run visor-update from your regular account. It requests sudo when needed.")
@@ -205,22 +264,34 @@ def update(args):
             raise UpdateError("Recovery requires an installed, automatically managed Secure Boot image.")
         if not sys.stdin.isatty() or not sys.stdout.isatty() or LOCK.exists():
             raise UpdateError("Use an interactive terminal after other package transactions finish.")
+        expected_versions = {}
+        if args.resume:
+            installed = enrollment()
+            if installed:
+                require_signed_packages(installed)
+                preview([], False, True, installed, expected_versions)
         if input("Continue recovery? [y/N] ").strip().lower() not in ("y", "yes"):
             return 0
         command = ["/usr/bin/sudo", "--", "/usr/local/bin/visor-secure-update"]
         if args.repair: command.append("--repair")
         if subprocess.run(command).returncode:
             raise UpdateError("Recovery failed. Do not restart. Review the error above.")
+        if expected_versions:
+            actual = enrollment()
+            confirm_upgrade(expected_versions, actual)
+            report(actual)
         return 0
-    installed = installed_release()
-    print(describe(installed))
+    installed = enrollment()
+    report(installed)
     require_signed_packages(installed)
     packages = ["--needed", "--", *args.install] if args.install else []
-    if TOOLS in (args.install or []) and not installed:
+    if any((name == TOOLS or name.startswith("visor-desktop-")) and name not in installed
+           for name in (args.install or [])):
         raise UpdateError("Preview migration needs a reviewed file inventory and backup before enrollment.")
     if args.install:
         print("Requested packages  " + ", ".join(args.install))
-    if not preview(packages, live, args.check, installed):
+    expected_versions = {}
+    if not preview(packages, live, args.check, installed, expected_versions):
         return 0
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         raise UpdateError("Use an interactive terminal to review and install updates.")
@@ -251,7 +322,9 @@ def update(args):
                            "After an interrupted package transaction, run visor-update --resume. Do not restart." if managed else
                            "Resolve any errors and retry a full upgrade. Keep signature checks enabled."))
     if installed:
-        print(describe(installed_release()))
+        actual = enrollment()
+        confirm_upgrade(expected_versions, actual)
+        report(actual)
     if live:
         print("Live changes last only until restart.")
     elif managed:
@@ -264,7 +337,7 @@ def update(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--release", action="store_true", help="show the locally installed Visor tools release")
+    mode.add_argument("--release", action="store_true", help="show local Visor tools and desktop releases")
     mode.add_argument("--check", action="store_true", help="list pending updates without elevation")
     mode.add_argument("--resume", action="store_true", help="resume an interrupted managed full upgrade")
     mode.add_argument("--repair", action="store_true", help="finish signing after a completed managed upgrade")

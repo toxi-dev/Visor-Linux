@@ -35,7 +35,7 @@ class TestUpdate(unittest.TestCase):
         stack = ExitStack()
         self.addCleanup(stack.close)
         mock = stack.enter_context
-        mock(patch.object(updater, "installed_release", return_value=None))
+        mock(patch.object(updater, "enrollment", return_value={}))
         mock(patch.object(updater, "require_signed_packages"))
         mock(patch.object(updater.os, "geteuid", return_value=1000))
         mock(patch.object(updater, "LOCK")).exists.return_value = False

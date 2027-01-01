@@ -151,9 +151,10 @@ def package_policy(packages=()):
     path = Path("/usr/local/bin/visor-update")
     get_signer().trusted(path)
     updater = runpy.run_path(str(path))
-    installed = updater["installed_release"]()
+    installed = updater["enrollment"]()
     updater["require_signed_packages"](installed)
-    require(installed or updater["TOOLS"] not in packages,
+    require(not any((name == updater["TOOLS"] or name.startswith("visor-desktop-"))
+                    and name not in installed for name in packages),
             "Preview migration requires a reviewed inventory and backup.")
 
 def prepare_transaction(packages, repair, esp, key, cert):

@@ -211,3 +211,71 @@ class DesktopPayload(unittest.TestCase):
                 menu = (root / "usr/share/applications/visor-guide.desktop").read_text()
                 self.assertEqual("Desktop Action Lab" in menu, edition.endswith("-lab"))
                 self.assertNotIn("Desktop Action Live", menu)
+
+
+class DesktopReleases(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.marker = Path(folder.name) / "marker"
+        self.release = Path(folder.name) / "release"
+        self.marker.write_text(OLD + "\n")
+        self.release.write_text("VARIANT_ID=home\n")
+        for attr, value in (("DESKTOP_MARKER", self.marker), ("RELEASE", self.release)):
+            setting = patch.object(u, attr, value)
+            setting.start()
+            self.addCleanup(setting.stop)
+        self.package = "visor-desktop-home"
+
+    @patch.object(u.subprocess, "run")
+    def test_edition_inventory(self, run):
+        run.return_value = CompletedProcess([], 0, f"{self.package} {OLD}\n")
+        self.assertEqual(u.installed_desktop(), {self.package: OLD})
+        for variant in ("VARIANT_ID=usb", "VARIANT_ID=cybersecurity", "VARIANT_ID=home\nVARIANT_ID=home"):
+            self.release.write_text(variant)
+            with self.assertRaises(u.UpdateError):
+                u.installed_desktop()
+
+    @patch.object(u.subprocess, "run")
+    def test_extra_edition_and_marker_mismatch(self, run):
+        for lines in (f"{self.package} {OLD}\nvisor-desktop-cybersecurity {OLD}",
+                      f"{self.package} {NEW}", "linux 1"):
+            run.return_value = CompletedProcess([], 0, lines)
+            with self.assertRaises(u.UpdateError):
+                u.installed_desktop()
+        self.marker.unlink()
+        self.assertEqual(u.installed_desktop(), {})
+        run.return_value = CompletedProcess([], 0, f"{self.package} {OLD}")
+        with self.assertRaises(u.UpdateError):
+            u.installed_desktop()
+
+    def test_desktop_exclusion(self):
+        for pattern in ("visor-desktop-*", self.package):
+            with self.assertRaises(u.UpdateError):
+                u.release_policy(ARCH.replace("[core]", f"IgnorePkg = {pattern}\n[core]") + VISOR,
+                                 {u.TOOLS: OLD, self.package: OLD})
+
+    @patch.object(u.subprocess, "run")
+    def test_all_editions_in_repository(self, run):
+        rows = "\n".join(f"visor visor-desktop-{v} {NEW}" for v in u.EDITIONS)
+        run.side_effect = [CompletedProcess([], 0, rows), CompletedProcess([], 0, "1")]
+        self.assertEqual(u.candidate("/fixture", OLD, {}, self.package), NEW)
+
+    @patch.object(u.subprocess, "run")
+    def test_missing_duplicate_and_old_desktop(self, run):
+        for row in ("", f"visor {self.package} {NEW}\nextra {self.package} {NEW}", f"visor {self.package} {OLD}"):
+            run.side_effect = [CompletedProcess([], 0, row), CompletedProcess([], 0, "-1")]
+            with self.assertRaises(u.UpdateError):
+                u.candidate("/fixture", NEW, {}, self.package)
+
+    @patch.object(u, "candidate", return_value=NEW)
+    @patch.object(u.subprocess, "run")
+    def test_skipped_desktop_before_and_after(self, run, candidate):
+        run.return_value = CompletedProcess([], 0, f"{u.TOOLS} {OLD} -> {NEW}\n")
+        with self.assertRaisesRegex(u.UpdateError, self.package):
+            u.preview([], False, True, {u.TOOLS: OLD, self.package: OLD})
+        run.return_value = CompletedProcess([], 0, "-1")
+        with self.assertRaisesRegex(u.UpdateError, self.package):
+            u.confirm_upgrade({self.package: NEW}, {self.package: OLD})
+        with self.assertRaisesRegex(u.UpdateError, self.package):
+            u.confirm_upgrade({self.package: NEW}, {})

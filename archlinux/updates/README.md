@@ -129,3 +129,14 @@ Use `visor-readiness --json` for schema 1. Each entry under `checks` has
 a status and message. A readable transaction includes its stage or null.
 Exit 1 indicates at least one review, wait or unknown result. Exit 0 means
 only ok or informational findings. Invalid arguments return 2.
+
+### Edition release checks
+
+`visor-update --release` reports the tools and installed desktop separately.
+Unpackaged desktop assets are labeled explicitly. An enrolled desktop must
+match VARIANT_ID and its own package version marker. The normal check looks
+up exactly that package in the signed Visor repository, even when all
+editions are available. A missing, ambiguous, older or excluded release
+stops the check. After installation both package versions are read again
+before reporting success. Signing-only repair stays independent of release
+availability and still requires a completed package transaction.
