@@ -1,0 +1,272 @@
+#!/usr/bin/python3 -IB
+"""Offline update and recovery checks for installed Visor."""
+import argparse
+import json
+import os
+from pathlib import Path
+import runpy
+import stat
+import subprocess
+import sys
+
+BIN = Path(__file__).resolve().parent
+STATE = Path("/var/lib/visor/secure-boot")
+CONFIG = Path("/etc/visor/secure-boot-auto.json")
+MIB = 1024 ** 2
+ERRORS = (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError,
+          RuntimeError, IndexError, subprocess.SubprocessError)
+
+
+def present(path):
+    try:
+        path.lstat()
+        return True
+    except FileNotFoundError:
+        return False
+
+
+def unique(pairs):
+    data = dict(pairs)
+    if len(data) != len(pairs):
+        raise ValueError
+    return data
+
+
+def record(path, trusted):
+    if not present(path):
+        return None
+    if trusted(path).st_size > 65536:
+        raise ValueError
+    with path.open("rb") as stream:
+        data = json.loads(stream.read(65537), object_pairs_hook=unique)
+    if not isinstance(data, dict):
+        raise ValueError
+    return data
+
+
+def recovery(stage, busy, automatic):
+    if busy:
+        return "wait", "Wait for package or signing work to finish. Recheck before restarting."
+    if stage in ("packages-running", "packages-complete"):
+        if not automatic:
+            return "review", "Review the managed image and updater configuration before restarting."
+        action = "--repair" if stage == "packages-complete" else "--resume"
+        return "review", f"Before restarting, review errors and run visor-update {action} in a terminal."
+    return "ok", "No unfinished package transaction recorded."
+
+
+def storage(path, reserve):
+    fs = os.statvfs(path)
+    free = fs.f_bavail * fs.f_frsize
+    if fs.f_flag & os.ST_RDONLY:
+        return "review", f"{path} is read-only. Check its mount and filesystem."
+    if fs.f_files and not fs.f_favail:
+        return "review", f"{path} has no free inodes. Check df -i."
+    if free < reserve * MIB:
+        return "review", f"{path} has {free // MIB} MiB available. Review usage (warning below {reserve} MiB)."
+    return "ok", f"{path} has {free // MIB} MiB available."
+
+
+def query(*args):
+    return subprocess.check_output(args, timeout=15, text=True, stderr=subprocess.DEVNULL,
+                                   env={"PATH": "/usr/bin", "LC_ALL": "C"})
+
+
+def mounted(path):
+    # Avoid walking an idle systemd automount just to inspect it.
+    for line in Path("/proc/self/mountinfo").read_text(errors="replace").splitlines():
+        fields = line.split()
+        if fields[4] == str(path) and fields[fields.index("-") + 1] != "autofs":
+            return True
+    return False
+
+
+def inspect(s, boot):
+    checks = {}
+
+    def add(name, status, message, **details):
+        checks[name] = dict(status=status, message=message, **details)
+
+    def space(path, reserve):
+        try:
+            add("space:" + str(path), *storage(path, reserve))
+        except OSError:
+            add("space:" + str(path), "unknown", f"Cannot measure {path}. Check access and mounts.")
+
+    if s["LIVE"].exists():
+        add("system", "unknown", "Live session. Run this from installed Visor to inspect its update state.")
+        return checks
+
+    space(Path("/"), 2048)
+    space(Path("/var/cache/pacman/pkg"), 2048)
+    try:
+        query("/usr/bin/pacman", "-Qk", "linux", "pacman", "mkinitcpio")
+        for path in (BIN / "visor-update", BIN / "visor-secure-update", Path("/usr/bin/checkupdates")):
+            if not os.access(path, os.X_OK) or not path.is_file():
+                raise ValueError
+        for hook in ("04-visor-secure-update", "05-visor-boot", "99-visor-secure-boot"):
+            if not s["trusted"](Path("/etc/pacman.d/hooks") / (hook + ".hook")).st_size:
+                raise ValueError
+        add("packages", "ok", "Core package files, updater commands and hook paths present.")
+    except ERRORS:
+        add("packages", "review", "Run pacman -Qk linux pacman mkinitcpio and inspect Visor update hooks and pacman-contrib.")
+
+    try:
+        if not present(s["EFI"]):
+            add("firmware", "unknown", "No UEFI interface visible. Check how this session booted.")
+        else:
+            bit = s["firmware_bit"]("SecureBoot")
+            if bit is None:
+                raise ValueError
+            add("firmware", "info", "UEFI Secure Boot " + ("enabled." if bit else "disabled."), enabled=bool(bit))
+    except ERRORS:
+        add("firmware", "unknown", "Cannot read UEFI Secure Boot state. Check firmware settings.")
+
+    esp = None
+    try:
+        fstab = s["FSTAB"].read_text()
+        root, expected, _ = s["layout"](fstab)
+        if expected == Path("/boot") and not mounted(expected):
+            raise ValueError
+        s["trusted"](Path("/boot"), directory=True)
+        boot["verify"](fstab, query("/usr/bin/findmnt", "-nro", "TARGET,UUID,FSTYPE,OPTIONS", "-T", "/boot"))
+        for name in ("vmlinuz-linux", "initramfs-linux.img"):
+            if not s["trusted"](Path("/boot") / name).st_size:
+                raise ValueError
+        add("boot", "ok", "Writable boot mount matches fstab. Kernel and initramfs present.")
+        esp = expected
+    except ERRORS:
+        add("boot", "review", "Compare findmnt -T /boot with /etc/fstab and check kernel and initramfs before restarting.")
+
+    destination = None
+    try:
+        if esp is None:
+            raise ValueError
+        if not mounted(esp):
+            add("esp", "unknown", f"{esp} is unmounted. Confirm the shared ESP before mounting it for checks.")
+        else:
+            space(esp, 256)
+            destination = s["destination"](esp)
+            add("esp", "ok", f"{esp} partition identity and original Visor loader checked.")
+    except ERRORS:
+        add("esp", "unknown", "Check EFI partition identity, permissions and original loader with sudo visor-readiness.")
+
+    try:
+        busy = present(Path("/var/lib/pacman/db.lck"))
+        try:
+            busy = busy or updating()
+        except PermissionError:
+            add("transaction", "unknown", "Run sudo visor-readiness to check the secure updater lock.")
+        trusted = s["trusted"]
+        if present(STATE):
+            trusted(STATE, directory=True)
+        try:
+            journal = record(STATE / "update-transaction.json", trusted)
+            stage = journal_stage(journal)
+        except ERRORS:
+            add("transaction", "unknown", "Run sudo visor-readiness to check the protected update journal.")
+            stage = None
+        pending = present(STATE / "pending.json")
+        current = present(STATE / "image.json")
+        for name in ("pending.json", "image.json"):
+            if present(STATE / name):
+                trusted(STATE / name)
+        automatic = False
+        if (pending or current) and present(CONFIG):
+            try:
+                if stat.S_IMODE(trusted(CONFIG).st_mode) != 0o600:
+                    raise ValueError
+                updater = runpy.run_path(str(BIN / "visor-secure-update"))
+                updater["config_data"](record(CONFIG, trusted))
+                automatic = True
+            except ERRORS:
+                add("configuration", "unknown", "Check automatic signing configuration with sudo visor-readiness.")
+        if busy or "transaction" not in checks:
+            add("transaction", *recovery(stage, busy, automatic), stage=stage)
+    except ERRORS:
+        add("transaction", "unknown", "Cannot validate recovery state. Run sudo visor-readiness and inspect the update journal.")
+        add("image", "unknown", "Managed image check incomplete.")
+        return checks
+
+    try:
+        if pending:
+            add("image", "review", "Signed image publication pending. Review visor-secure-boot status before restarting.")
+        elif not current:
+            add("image", "review" if stage else "info", "No managed image on record.")
+        else:
+            if esp is None or os.geteuid() != 0:
+                add("image", "unknown", "Managed record present. Resolve boot checks and run sudo visor-readiness.")
+            else:
+                image = record(STATE / "image.json", trusted)
+                add("image", *compare(s, image, esp, root, destination))
+            if not automatic and "configuration" not in checks:
+                add("signing", "review", "Managed image without automatic signing. Review Secure Boot setup before updating.")
+    except ERRORS:
+        add("image", "review", "Cannot confirm managed image or boot inputs. Check sudo visor-secure-boot status before restarting.")
+    return checks
+
+
+def updating():
+    import fcntl
+    path = Path("/run/visor-secure-update.lock")
+    if not present(path):
+        return False
+    if not stat.S_ISREG(path.lstat().st_mode):
+        raise ValueError
+    # The lock is root-only and can persist after a successful update.
+    if os.geteuid() != 0:
+        raise PermissionError
+    with path.open("rb") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+    return False
+
+
+def journal_stage(data):
+    if data is None:
+        return None
+    if (set(data) != {"stage", "updated"} or type(data["updated"]) is not int
+            or data["stage"] not in ("packages-running", "packages-complete", "verified")):
+        raise ValueError
+    return data["stage"]
+
+
+def compare(s, image, esp, root, destination):
+    target = esp / f"EFI/Linux/visor-{root}.efi"
+    if image["target"] != str(target) or image["inputs"] != s["inputs"](s["kernel"]()):
+        raise ValueError
+    if destination is None:
+        return "unknown", "Managed boot inputs match. EFI image bytes unchecked."
+    if (destination[2] != target or destination[1] != image["partition"]
+            or not s["trusted"](target).st_size
+            or s["trusted"](target).st_dev != s["trusted"](esp, directory=True).st_dev
+            or s["digest"](target) != image["image"]):
+        raise ValueError
+    return "ok", "Boot inputs and EFI image match the signed installation record. Firmware trust unchecked."
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--desktop", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    try:
+        checks = inspect(runpy.run_path(str(BIN / "visor-secure-boot")),
+                         runpy.run_path(str(BIN.parent / "lib/visor/boot-check.py")))
+    except ERRORS:
+        checks = {"system": dict(status="unknown", message="Check Visor system tools and boot helper installation.")}
+    if args.json:
+        print(json.dumps({"schema": 1, "checks": checks}))
+    else:
+        print("Visor • Offline update and recovery checks")
+        for item in checks.values():
+            print(f"{item['status']:>8}  {item['message']}")
+        if args.desktop and sys.stdin.isatty():
+            input("Press Enter to close.")
+    return int(any(item["status"] in ("review", "unknown", "wait") for item in checks.values()))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

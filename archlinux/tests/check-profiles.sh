@@ -88,6 +88,9 @@ check_profile() (
     done
     [[ ! -e $root/etc/pacman.d/hooks/05-visor-boot.hook ]]
     [[ ! -e $root/etc/pacman.d/hooks/99-visor-secure-boot.hook ]]
+    [[ -x $root/usr/local/bin/visor-readiness && ${file_permissions[/usr/local/bin/visor-readiness]} == 0:0:755 ]]
+    cmp "$root/usr/share/applications/visor-readiness.desktop" "$source_dir/updates/visor-readiness.desktop"
+    "$root/usr/local/bin/visor-readiness" --help >/dev/null
     [[ -x $root/usr/local/bin/visor-update && ${file_permissions[/usr/local/bin/visor-update]} == 0:0:755 ]]
     [[ -L $root/etc/systemd/system/multi-user.target.wants/visor-live-pacman-keyring.service ]]
     [[ -s $root/etc/pacman.d/mirrorlist ]]

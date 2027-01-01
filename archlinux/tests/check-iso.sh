@@ -56,8 +56,10 @@ extras=(usr/local/bin/{visor-settings,visor-inspect,visor-cyphra-update,visor-se
     usr/local/lib/visor/{04-visor-secure-update.hook,05-visor-boot.hook,99-visor-secure-boot.hook,boot-check.py,live-kernel.py}
     usr/local/bin/visor-guard usr/share/applications/visor-guard.desktop
     usr/share/applications/{org.cyphra.home,org.cyphra.browser,cyphra-public-work}.desktop
+    usr/local/bin/visor-readiness
     usr/local/lib/visor/installer/Welcome.qml usr/local/lib/visor/Live.qml usr/local/bin/visor-update usr/local/bin/visor-lab usr/local/bin/visor-live
     usr/local/lib/visor/live-unlock etc/sudoers.d/10-visor-usb etc/xdg/autostart/visor-live.desktop
+    usr/share/applications/visor-readiness.desktop
     usr/share/applications/visor-update.desktop usr/share/applications/visor-lab.desktop
     etc/systemd/system/visor-live-pacman-keyring.service)
 lab_commands=(usr/bin/{btop,nvtop,lspci,lsusb,ncdu,bmon,qpdf,mediainfo,ewfinfo,capinfos,wireshark,sha256sum,vendor_perl/exiftool})
@@ -85,11 +87,13 @@ for path in usr/share/kio/servicemenus/visor-inspect.desktop usr/share/color-sch
 done
 check_mode usr/share/visor/settings/Settings.qml -rw-r--r--
 check_mode etc/xdg/fastfetch/config.jsonc -rw-r--r--
+check_mode usr/local/bin/visor-readiness -rwxr-xr-x
 check_mode usr/local/bin/visor-update -rwxr-xr-x
 check_mode usr/local/bin/visor-cyphra-update -rwxr-xr-x
 check_mode usr/local/bin/visor-secure-boot -rwxr-xr-x
 check_mode usr/local/bin/visor-secure-update -rwxr-xr-x
 check_mode usr/local/lib/visor/cyphra_release.py -rw-r--r--
+check_mode usr/share/applications/visor-readiness.desktop -rw-r--r--
 check_mode usr/share/applications/visor-update.desktop -rw-r--r--
 check_mode etc/systemd/system/visor-live-pacman-keyring.service -rw-r--r--
 if (( lab )); then
@@ -146,6 +150,7 @@ compare_file() {
     expected=$(sha256sum < "$src/$2")
     [[ $actual == "$expected" ]] || die "Image disagrees with source: $1"
 }
+compare_file usr/local/bin/visor-readiness updates/visor-readiness
 compare_file usr/local/bin/visor-update updates/visor-update
 compare_file usr/local/bin/visor-cyphra-update updates/visor-cyphra-update
 compare_file usr/local/bin/visor-secure-boot secureboot/visor-secure-boot

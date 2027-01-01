@@ -1,7 +1,9 @@
 secureboot/visor-secure-boot usr/local/bin/visor-secure-boot 0755
 secureboot/visor-secure-update usr/local/bin/visor-secure-update 0755
+updates/visor-readiness usr/local/bin/visor-readiness 0755
 updates/visor-update usr/local/bin/visor-update 0755
 updates/visor-cyphra-update usr/local/bin/visor-cyphra-update 0755
+updates/visor-readiness.desktop usr/share/applications/visor-readiness.desktop 0644
 updates/visor-update.desktop usr/share/applications/visor-update.desktop 0644
 updates/boot-check.py usr/local/lib/visor/boot-check.py 0644
 browser/verify-release.py usr/local/lib/visor/cyphra_release.py 0644

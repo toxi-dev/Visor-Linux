@@ -25,7 +25,7 @@ while read -r source target mode extra; do
     destinations[$target]=1
     install -Dm"$mode" -- "$source_dir/$source" "$work/payload/$target"
 done < "$source_dir/updates/system-package-files.txt"
-[[ ${#destinations[@]} -eq 12 ]]
+[[ ${#destinations[@]} -eq 14 ]]
 install -dm755 "$work/payload/usr/share/visor"
 printf '%s\n' "$version-1" > "$work/payload/usr/share/visor/system-tools-version"
 # Fixed metadata and path ordering; no live image, secrets or machine config.

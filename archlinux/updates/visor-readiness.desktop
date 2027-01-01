@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Visor Update Readiness
+Comment=Check boot files, free space and interrupted updates offline
+Exec=/usr/bin/konsole -e /usr/local/bin/visor-readiness --desktop
+Icon=system-software-update
+Terminal=false
+StartupNotify=false
+Categories=System;PackageManager;
+Keywords=recovery;boot;offline;updates;space;

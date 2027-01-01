@@ -13,7 +13,7 @@ esac
 
 root=$(realpath -e -- "$1")
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-for file in usr/local/bin/visor-update usr/local/bin/visor-cyphra-update usr/share/applications/visor-update.desktop; do
+for file in usr/local/bin/visor-readiness usr/share/applications/visor-readiness.desktop usr/local/bin/visor-update usr/local/bin/visor-cyphra-update usr/share/applications/visor-update.desktop; do
     target="$root/$file"
     [[ $(realpath -m -- "$target") == "$target" ]] || {
         printf 'Unexpected link in update path: %s\n' "$target" >&2

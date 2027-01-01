@@ -104,3 +104,27 @@ browser command. Visor desktop and Setup changes ship in new images.
 
 Run the offline regression tests from the project root with
 `python3 -B -m unittest discover -s archlinux/updates`.
+
+## Offline update readiness
+
+Open **Visor Update Readiness** in KDE or run `visor-readiness` on installed
+Visor. Use `sudo visor-readiness` for protected journals and EFI files.
+The checker never mounts a partition, opens signing keys, contacts mirrors,
+clears a lock or applies a repair. An idle shared ESP stays unchecked.
+Live sessions report that the installed system must be checked separately.
+
+The storage warnings use 2 GiB for root and the package cache and 256 MiB
+for a mounted ESP. These are review thresholds, not a transaction size
+estimate. Core package checks use local pacman file lists. A matching image
+means its bytes and boot inputs match the recorded installation. Firmware
+trust, signature validity and bootability require separate verification.
+
+If the secure updater stopped during packages, review the error before
+using `visor-update --resume`. Only a completed package phase permits
+`visor-update --repair`. Wait for active transactions and resolve boot
+mount errors first. Never remove a lock based on this report alone.
+
+Use `visor-readiness --json` for schema 1. Each entry under `checks` has
+a status and message. A readable transaction includes its stage or null.
+Exit 1 indicates at least one review, wait or unknown result. Exit 0 means
+only ok or informational findings. Invalid arguments return 2.
