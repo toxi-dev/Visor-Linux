@@ -1,0 +1,227 @@
+#!/usr/bin/python3 -IB
+"""Read-only drive map for the current mount namespace."""
+import argparse
+import json
+import os
+import re
+import selectors
+import subprocess
+import sys
+import time
+import unicodedata
+
+ESP = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
+LIMIT = 2 * 1024 * 1024
+COMMAND = ("/usr/bin/lsblk", "--json", "--bytes", "--tree", "--properties-by", "udev,none",
+           "--output", "KNAME,TYPE,SIZE,RM,RO,TRAN,FSTYPE,PARTTYPE,LABEL,MOUNTPOINTS,MAJ:MIN")
+GUID = re.compile(r"(?i)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
+
+def snapshot():
+    # Limit both time and memory even if a device tree grows unexpectedly.
+    with selectors.DefaultSelector() as poll, subprocess.Popen(
+            COMMAND, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            env={"LC_ALL": "C.UTF-8", "PATH": "/usr/bin"}) as proc:
+        try:
+            poll.register(proc.stdout, selectors.EVENT_READ)
+            deadline = time.monotonic() + 5
+            data = bytearray()
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not poll.select(remaining):
+                    raise TimeoutError
+                block = os.read(proc.stdout.fileno(), 65536)
+                if not block:
+                    break
+                data.extend(block)
+                if len(data) > LIMIT:
+                    raise ValueError
+            if proc.wait(timeout=max(0, deadline - time.monotonic())):
+                raise ValueError
+            return json.loads(data.decode(), object_pairs_hook=unique)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+
+def unique(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError
+    return obj
+
+
+def mount_index(data):
+    if len(data) > LIMIT:
+        raise ValueError
+    result = {}
+    for line in data.split(b"\n"):
+        if not line:
+            continue
+        fields = line.split()
+        split = fields.index(b"-")
+        if split < 6 or len(fields) < split + 4:
+            raise ValueError
+        if fields[4] in (b"/", b"/boot", b"/efi", b"/boot/efi") and fields[split+1] != b"autofs":
+            result.setdefault(fields[4].decode(), []).append(
+                (fields[2].decode(), fields[split+1].decode(), fields[3] == b"/"))
+    return result
+
+
+def clean(value):
+    if not isinstance(value, str):
+        raise ValueError
+    text = GUID.sub("[id]", value)
+    text = "".join(c if c.isprintable() and unicodedata.category(c)[0] != "C" else "?" for c in text)
+    return text[:96] + ("…" if len(text) > 96 else "")
+
+
+def token(value):
+    if value is None:
+        return None
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_.:+-]{1,48}", value):
+        raise ValueError
+    return clean(value)
+
+
+def points(value):
+    if value is None:
+        return None
+    if not isinstance(value, list) or len(value) > 512:
+        raise ValueError
+    if value == [None]:
+        return []
+    if not value or not all(isinstance(p, str) and (p.startswith("/") or p == "[SWAP]") for p in value):
+        raise ValueError
+    return value
+
+
+def drive_map(tree, index):
+    rows = []
+
+    def visit(node, depth, parent):
+        if not isinstance(node, dict) or depth > 16 or len(rows) >= 2048:
+            raise ValueError
+        name, kind, number = token(node["kname"]), token(node["type"]), node["maj:min"]
+        if (not name or name in (".", "..") or not kind or not isinstance(number, str)
+                or not re.fullmatch(r"\d{1,8}:\d{1,8}", number)):
+            raise ValueError
+        size = node.get("size")
+        if size is not None and (type(size) is not int or not 0 <= size < 2**64):
+            raise ValueError
+        for key in ("ro", "rm"):
+            if node.get(key) is not None and type(node[key]) is not bool:
+                raise ValueError
+        children = node.get("children", [])
+        if not isinstance(children, list):
+            raise ValueError
+        mounts = points(node.get("mountpoints"))
+        fs = token(node.get("fstype"))
+        parttype = node.get("parttype")
+        if parttype is not None and not isinstance(parttype, str):
+            raise ValueError
+        esp = kind == "part" and (parttype or "").lower() == ESP
+        roles = []
+        for path in mounts or []:
+            records = index.get(path, [])
+            if len(records) != 1 or records[0][0] != number:
+                continue
+            if path == "/":
+                roles.append("current-root")
+            elif esp and records[0][1:] == ("vfat", True):
+                roles.append("efi:" + path)
+        state = "unknown" if mounts is None else "unmounted"
+        if mounts:
+            state = "mounted" if any(p.startswith("/") for p in mounts) else "swap"
+        encryption = {"crypto_luks": "LUKS", "bitlocker": "BitLocker"}.get((fs or "").lower())
+        mapping = None
+        if encryption:
+            mapping = "crypt child visible" if any(isinstance(c, dict) and c.get("type") == "crypt"
+                                                    for c in children) else "unlock state unknown"
+        label = node.get("label")
+        rows.append(dict(device=name, parent=parent, depth=depth, kind=kind, bytes=size,
+                         removable=node.get("rm"), read_only=node.get("ro"), transport=token(node.get("tran")),
+                         filesystem=fs, label=clean(label) if label is not None else None,
+                         state=state, mounts=[clean(p) for p in mounts or []], roles=roles,
+                         esp_type=esp, encryption=encryption, mapping=mapping))
+        for child in children:
+            visit(child, depth + 1, name)
+
+    if not isinstance(tree, dict) or not isinstance(tree.get("blockdevices"), list):
+        raise ValueError
+    for disk in tree["blockdevices"]:
+        visit(disk, 0, None)
+    return {"schema": 1, "devices": rows}
+
+
+def display(report):
+    rows = report["devices"]
+    print("Visor Drive Map   •   Read-only snapshot")
+    if not rows:
+        print("No block devices reported.")
+    for row in rows:
+        indent = "  " * row["depth"]
+        size = row["bytes"]
+        capacity = "size unknown" if size is None else (
+            f"{size / 2**30:.1f} GiB" if size >= 2**30 else f"{size / 2**20:.1f} MiB")
+        tags = [row["kind"], capacity, row["transport"]]
+        if row["removable"]:
+            tags.append("removable")
+        if row["read_only"]:
+            tags.append("read-only")
+        if row["esp_type"]:
+            tags.append("EFI partition type")
+        tags += row["roles"]
+        print(indent + "/dev/" + row["device"] + "   " + " · ".join(t for t in tags if t))
+        details = [row["filesystem"] or "filesystem unknown", row["state"], row["mapping"]]
+        details.extend(json.dumps(p, ensure_ascii=False) for p in row["mounts"])
+        if row["label"]:
+            details.append("label " + json.dumps(row["label"], ensure_ascii=False))
+        print(indent + "  " + " · ".join(t for t in details if t))
+    roles = {role for row in rows for role in row["roles"]}
+    if "current-root" not in roles:
+        print("Root device unresolved. Live overlays and some multi-device filesystems can hide it.")
+    if not any(role.startswith("efi:") for role in roles):
+        print("No confirmed mounted EFI partition. A shared ESP may normally be unmounted.")
+    if any(r["encryption"] for r in rows):
+        print("Locked drive? Use its own passphrase or recovery key in a trusted unlock tool.")
+        print("Do not reuse your Visor session password. Drive Map never asks for credentials.")
+    if any(r["transport"] == "usb" or r["removable"] for r in rows):
+        print("Use KDE Devices to safely remove USB storage. Never disconnect the running system drive.")
+    print("Missing metadata does not mean empty space. Check partition boundaries in KDE Partition Manager.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--json", action="store_true")
+    mode.add_argument("--desktop", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    while True:
+        try:
+            tree = snapshot()
+            with open("/proc/self/mountinfo", "rb") as stream:
+                report = drive_map(tree, mount_index(stream.read(LIMIT + 1)))
+            if args.json:
+                print(json.dumps(report))
+            else:
+                display(report)
+            status = 0
+        except (OSError, ValueError, TypeError, KeyError, RecursionError, subprocess.SubprocessError):
+            message = "Drive metadata unavailable or inconsistent. Recheck devices and util-linux, then refresh."
+            if args.json:
+                print(json.dumps({"schema": 1, "error": message}))
+            else:
+                print(message, file=sys.stderr)
+            status = 1
+        if not args.desktop or not sys.stdin.isatty():
+            return status
+        try:
+            if input("\nR + Enter to refresh, Enter to close: ").strip().lower() != "r":
+                return status
+        except EOFError:
+            return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())
