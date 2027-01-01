@@ -243,3 +243,15 @@ public repository is configured by these fixtures.
 See [Home maintenance kits](MAINTENANCE.md) for detached signatures,
 independent trust, offline verification and mixed-transaction rescue.
 The inspection workflow cannot enable physical enrollment.
+
+### Reproducible build location
+
+Native makepkg records its builddir and startdir in .BUILDINFO. Two otherwise
+identical builds in random temporary directories have identical installed
+payloads but differing .BUILDINFO and .MTREE bytes. For byte-for-byte
+comparison in independent disposable Arch containers use the same explicit
+unused absolute directory, for example
+`VISOR_REPRO_BUILD_DIR=/tmp/visor-release-repro`. The builder creates it
+atomically, refuses an existing path and removes only its own workspace.
+Use identical reviewed source, package version, build environment and
+SOURCE_DATE_EPOCH. The optional Drive Map builder supports the same setting.

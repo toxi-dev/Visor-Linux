@@ -13,7 +13,17 @@ command -v fakeroot >/dev/null
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 version=$1
 output=$(realpath -e -- "$2")
-work=$(mktemp -d)
+# Use an explicitly unoccupied, stable workspace in isolated reproducibility
+# builds. Never reuse an existing directory or follow a symlink.
+if [[ -n ${VISOR_REPRO_BUILD_DIR:-} ]]; then
+    work=$VISOR_REPRO_BUILD_DIR
+    [[ $work == /* && $work != / && ! -e $work && ! -L $work ]]
+    parent=$(dirname -- "$work")
+    [[ $(realpath -e -- "$parent") == "$parent" && -d $parent ]]
+    mkdir -m700 -- "$work"
+else
+    work=$(mktemp -d)
+fi
 staged=
 trap 'rm -rf -- "$work"; if [[ -n $staged ]]; then rm -f -- "$staged"; fi' EXIT
 mkdir "$work/payload"

@@ -10,7 +10,17 @@ command -v fakeroot >/dev/null
 source=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 version=$1
 output=$(realpath -e -- "$2")
-work=$(mktemp -d)
+# Use an explicitly unoccupied, stable workspace in isolated reproducibility
+# builds. Never reuse an existing directory or follow a symlink.
+if [[ -n ${VISOR_REPRO_BUILD_DIR:-} ]]; then
+    work=$VISOR_REPRO_BUILD_DIR
+    [[ $work == /* && $work != / && ! -e $work && ! -L $work ]]
+    parent=$(dirname -- "$work")
+    [[ $(realpath -e -- "$parent") == "$parent" && -d $parent ]]
+    mkdir -m700 -- "$work"
+else
+    work=$(mktemp -d)
+fi
 temporary=
 trap 'rm -rf -- "$work"; if [[ -n $temporary ]]; then rm -f -- "$temporary"; fi' EXIT
 install -Dm755 "$source/visor-drive-map" "$work/payload/usr/local/bin/visor-drive-map"
