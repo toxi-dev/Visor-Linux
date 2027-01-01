@@ -40,6 +40,15 @@ for p in /out/{initial,repo}/*.pkg.tar.zst; do gpg --batch --detach-sign "$p"; d
 cd /out/initial
 sha256sum visor-system-tools-*.pkg.tar.zst visor-desktop-home-*.pkg.tar.zst > SHA256SUMS
 gpg --batch --detach-sign SHA256SUMS
+cp /bootstrap/{audit-preview.py,qualify-enrollment.py,enrollment.py,release-pin.py,03-visor-release.hook} .
+python3 - "$fp" <<'PYTHON'
+from pathlib import Path
+import sys, json, hashlib
+files = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in Path(".").iterdir()}
+Path("bootstrap.json").write_text(json.dumps({"schema": 1, "fingerprint": sys.argv[1],
+    "version": "2027.01.01.2-1", "files": files}, sort_keys=True))
+PYTHON
+gpg --batch --detach-sign bootstrap.json
 cd /out/repo
 cp /cache/{systemd-ukify,sbsigntools}-*.pkg.tar.zst* .
 repo-add -s -k "$fp" visor.db.tar.gz ./*.pkg.tar.zst

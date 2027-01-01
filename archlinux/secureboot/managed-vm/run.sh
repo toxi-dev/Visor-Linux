@@ -29,7 +29,7 @@ for name in btrfs-progs python-cffi python-cryptography python-pefile python-pyc
     cp -- "${files[0]}" "${files[0]}.sig" "$w/cache/"
 done
 docker run --pull=never --rm --network none -v "$w/delivery:/out" -v "$w/cache:/cache:ro" \
-    -v "$here/repo.sh:/repo.sh:ro" -v "$packages:/packages:ro" visor-readiness-native-test:20270101 \
+    -v "$src/updates:/bootstrap:ro" -v "$here/repo.sh:/repo.sh:ro" -v "$packages:/packages:ro" visor-readiness-native-test:20270101 \
     bash /repo.sh > "$logs/repository.log" 2>&1
 (
     umask 022
@@ -37,12 +37,13 @@ docker run --pull=never --rm --network none -v "$w/delivery:/out" -v "$w/cache:/
     source "$src/updates/reconstruct-preview.sh"
 )
 unshare --mount --propagation private bash "$here/prepare.sh" "$w" "$iso" "$src" > "$logs/prepare.log" 2>&1
-for step in setup upgrade repair final; do
+for step in setup before after upgrade repair final; do
     echo "Starting $step"
     bash "$here/boot.sh" "$w" "$step" > "$logs/$step.log" 2>&1
     log=$logs/$step.log
-    grep -aE 'VM_|^.{64}  /boot/EFI/Linux|Signature verification|stage":' "$log"
+    grep -aE 'ENROLL_|VM_|^.{64}  /boot/EFI/Linux|Signature verification|stage":' "$log"
     grep -aq VM_RESULT=0 "$log"
+    if [[ $step == before || $step == after ]]; then grep -aq "VM_ENROLL_KILL $step" "$log"; fi
     if [[ $step != setup ]]; then
         grep -aq 'VM_BOOT SecureBoot=1' "$log"
         grep -aFq "VM_ENTRY visor-$(cat "$w/uuid").efi" "$log"
@@ -50,6 +51,10 @@ for step in setup upgrade repair final; do
     fi
 done
 grep -aq VM_SETUP_SIGNED "$logs/setup.log"
+grep -aq 'VM_ENROLL_KILL before' "$logs/before.log"
+grep -aq 'VM_ENROLL_KILL after' "$logs/after.log"
+grep -aq 'ENROLL_RECOVERY adopting finish' "$logs/upgrade.log"
+grep -aq 'Visor database signature matches' "$logs/upgrade.log"
 grep -aq VM_ENROLLMENT_UNCHANGED "$logs/upgrade.log"
 grep -aq VM_MANAGED_UPGRADE_OK "$logs/upgrade.log"
 grep -aq VM_MANAGED_REBOOT_OK "$logs/repair.log"

@@ -47,11 +47,23 @@ Btrfs key volume, signs systemd-boot and produces the first managed UKI.
 It reconstructs the 31 reviewed files on the ISO-derived Home root. This
 is not an installer or a clone of a user's persistent disk.
 
-Three subsequent cold starts use the same disk with Secure Boot enabled.
+Five subsequent cold starts use the same disk with Secure Boot enabled.
 Each checks the firmware bit, selected UKI entry, signature and recorded
-boot inputs. The first verifies backups, full ESP file hashes and the
-unchanged image record across a local two-package enrollment. A regular
-test account then drives visor-update in a pseudo-terminal. The full
+boot inputs. The test loader verifies the detached signature of the
+bootstrap manifest against the test primary fingerprint before importing
+the transaction code. Its manifest binds both package archives, signatures,
+the hash list and the migration helpers.
+
+The first two starts kill the enrollment process before and after pacman,
+respectively. The guest shuts down cleanly after each forced process exit.
+The next invocation reconciles the durable journal against package ownership,
+all 31 backups and the signed image. Only the two exact packages may appear.
+The third Secure Boot start must finish verification without reinstalling
+them. The ESP comparison covers boot files and the signed image record.
+The loader's rotating random seed is compared only within each attempt.
+
+The guest installs the test database fingerprint gate after local adoption.
+A regular test account drives visor-update in a pseudo-terminal. The full
 transaction upgrades tools and desktop and installs a signed test hook
 that adds a file to the initramfs. The real boot gate, mkinitcpio,
 secure updater, signing key, verification and journal are exercised.
@@ -60,7 +72,7 @@ The next boot confirms the new image and interrupts a second managed
 transaction after the package-complete journal write. The normal
 visor-update --repair interface must finish signing with the fixture
 repository offline. A final cold start checks the repaired image and
-persistent journal. Three distinct SHA-256 values and boot IDs are
+persistent journal. Three distinct SHA-256 values and five Secure Boot IDs are
 available in the private proof directory printed by run.sh. Temporary
 disks, test key material and firmware copies are removed on exit.
 

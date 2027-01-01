@@ -30,10 +30,22 @@ SigLevel = Required TrustedOnly
 Server = file:///lab/delivery/repo
 CONF
         chmod 644 /etc/pacman.conf
+        install -m600 delivery/release.gpg /etc/visor/release.gpg
+        install -m600 delivery/pin /etc/visor/release.pin
         touch trusted
     fi
     export GNUPGHOME=/lab/test-keyring
-    python3 -IB /lab/enroll.py
+    rc=0
+    python3 -IB /lab/enroll.py || rc=$?
+    if [[ $rc == 137 ]]; then
+        cat /var/lib/visor/enrollment/journal.json | python3 -c 'import sys,json; print("VM_DURABLE",json.load(sys.stdin)["stage"])'
+        sha256sum -c first.sha
+        test ! -e /var/lib/pacman/db.lck
+        exit 0
+    fi
+    test "$rc" = 0
+    install -Dm644 delivery/initial/release-pin.py /usr/local/lib/visor/release-pin.py
+    install -Dm644 delivery/initial/03-visor-release.hook /etc/pacman.d/hooks/03-visor-release.hook
     unset GNUPGHOME
     sha256sum -c first.sha
     sbverify --cert /vm.crt "$target"

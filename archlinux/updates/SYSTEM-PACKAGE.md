@@ -190,3 +190,52 @@ Production enrollment requires an authenticated bootstrap and pinned
 release identity, verified key custody and repository configuration,
 exclusive offline maintenance and a recoverable interrupted migration
 protocol. Do not copy the fixture onto a running installation.
+
+## Durable adoption and trust boundaries
+
+The standalone enrollment engine is disabled for production. Its audited
+caller is the disposable [managed VM qualification](../secureboot/managed-vm/).
+A separate detached signature authenticates bootstrap.json before the test
+loader imports the transaction engine and helpers. The primary fingerprint,
+public keyring and loader are provisioned by the test image. The single
+test build identity and exact Home inventory are intentional constraints.
+
+The engine holds the new operation lock and reserves the old active path
+without granting the kernel gate. It checks for conflicting processes,
+a pacman lock, pending image and update journal. It checks free blocks,
+inodes, trust paths, exact signatures, package metadata, the signed image
+and unrelated installed package versions. Its backup tree, local-only
+pacman configuration and first journal are synced before directory rename.
+Later journal replacements use file sync, atomic rename and directory sync.
+
+| Durable state | Required evidence | Outcome |
+| --- | --- | --- |
+| prepared | Exact original files, package inventory and backup | Revalidate before adoption |
+| adopting, no packages | Exact original state, every old path and every planned absence | Retry the bounded local transaction |
+| adopting, both packages | Exact versions, owners, file hashes, modes, backup and boot identity | Verify without reinstalling |
+| verified | Same verified enrollment snapshot | No transaction |
+| Partial, unknown, modified or conflicting | Any mismatch | Stop and retain evidence |
+
+Do not replay the enrollment engine after subsequent system upgrades.
+A stale active marker is a refusal, never a reason to unlink someone else's
+lock. No automatic rollback or partial package repair is attempted.
+
+The separate 03-visor-release.hook checks the current local visor.db
+and its detached signature before installing or upgrading visor-* packages.
+The dedicated root-only release.gpg and release.pin are independent of the
+general pacman keyring. The test in test-pin.sh deliberately trusts both
+the intended and a different signer in both keyrings. The hook requires
+the intended primary fingerprint, including when a subkey signs. Arch's
+own package and database policies remain in force. The hook does not
+authenticate arbitrary local pacman -U inputs or guarantee mirror freshness.
+The local adoption path authenticates its exact archives separately.
+
+For production, distribute the reviewed loader and fingerprint through a
+separately authenticated maintenance image, verify the public fingerprint
+out of band and keep the private release key offline. Require a dedicated
+maintenance boot that excludes legacy preflight and concurrent package
+changes. Provision the hook and trust files in that protected environment
+before enabling normal updates. Keep a tested recovery image, define
+signed key rotation and rollback policy and qualify actual power loss,
+including interruption during package extraction. No production key or
+public repository is configured by these fixtures.

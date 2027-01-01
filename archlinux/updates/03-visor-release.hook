@@ -1,0 +1,11 @@
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Target = visor-*
+
+[Action]
+Description = Verifying the Visor release signing key...
+When = PreTransaction
+Exec = /usr/bin/python3 -IB /usr/local/lib/visor/release-pin.py
+AbortOnFail
