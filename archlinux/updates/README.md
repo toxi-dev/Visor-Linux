@@ -7,7 +7,8 @@ from a regular user account. Choose the command for the task you want.
 | --- | --- |
 | `visor-cyphra-update --check` | Check GitHub for a signed Cyphra update for this edition. |
 | `visor-cyphra-update` | On disk, review and install a browser update separately from Arch packages. |
-| `visor-update --check` | List pending Arch package updates without requesting administrator access. |
+| `visor-update --release` | Show the installed Visor tools release and pacman build offline, or identify an unpackaged preview. |
+| `visor-update --check` | Check Arch packages and enrolled Visor tools against refreshed repositories without elevation. |
 | `visor-update` | Check for updates and offer a full system upgrade. |
 | `visor-update --install tree` | Install a repository package as part of a full system upgrade. Multiple names are accepted. |
 

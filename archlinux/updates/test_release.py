@@ -1,0 +1,134 @@
+"""Offline release policy, provenance and preview backup regressions."""
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
+from subprocess import CompletedProcess
+from unittest.mock import patch
+import hashlib
+import os
+import tempfile
+import unittest
+
+
+def load(name):
+    loader = SourceFileLoader(name, str(Path(__file__).with_name(name)))
+    mod = module_from_spec(spec_from_loader(name, loader))
+    loader.exec_module(mod)
+    return mod
+
+
+u = load("visor-update")
+audit = load("audit-preview.py")
+OLD = "2027.01.01.2-1"
+NEW = "2027.01.01.3-1"
+ARCH = """[options]
+SigLevel = PackageRequired
+SigLevel = PackageTrustedOnly
+SigLevel = DatabaseOptional
+SigLevel = DatabaseTrustedOnly
+[core]
+Usage = All
+"""
+VISOR = """[visor]
+Usage = All
+SigLevel = PackageRequired
+SigLevel = PackageTrustedOnly
+SigLevel = DatabaseRequired
+SigLevel = DatabaseTrustedOnly
+Server = file:///repo
+"""
+
+
+class TestRelease(unittest.TestCase):
+    def test_arch_optional_allowed(self):
+        u.release_policy(ARCH + VISOR, OLD)
+        u.release_policy(ARCH, None)
+
+    def test_reject_weak_or_inherited(self):
+        for flag in ("DatabaseOptional", "DatabaseNever", "DatabaseTrustAll", "PackageNever"):
+            with self.subTest(flag=flag), self.assertRaises(u.UpdateError):
+                u.release_policy(ARCH + VISOR.replace("DatabaseRequired", flag), OLD)
+        with self.assertRaises(u.UpdateError):
+            u.release_policy(ARCH + VISOR.replace("SigLevel = DatabaseTrustedOnly", ""), None)
+
+    def test_disabled_or_missing(self):
+        for conf in (ARCH, ARCH + VISOR * 2, ARCH + VISOR.replace("All", "Search"),
+                     ARCH + VISOR.replace("Server =", "Disabled ="),
+                     ARCH.replace("[core]", "IgnorePkg = visor-*\n[core]") + VISOR):
+            with self.assertRaises(u.UpdateError):
+                u.release_policy(conf, OLD)
+
+    @patch.object(u.subprocess, "run")
+    def test_local_release(self, run):
+        with tempfile.TemporaryDirectory() as d, patch.object(u, "MARKER", Path(d) / "version"):
+            run.return_value = CompletedProcess([], 0, f"{u.TOOLS} {OLD}\n")
+            u.MARKER.write_text(OLD + "\n")
+            self.assertEqual(u.installed_release(), OLD)
+            self.assertIn("release 2027.01.01.2", u.describe(OLD))
+            u.MARKER.write_text(NEW + "\n")
+            with self.assertRaises(u.UpdateError):
+                u.installed_release()
+            u.MARKER.unlink()
+            u.MARKER.symlink_to("missing")
+            with self.assertRaises(u.UpdateError):
+                u.installed_release()
+
+    @patch.object(u.subprocess, "run")
+    def test_shadowed_or_absent(self, run):
+        for row in ("", f"core {u.TOOLS} {NEW}", f"visor {u.TOOLS} invalid",
+                    f"visor {u.TOOLS} {NEW}\nextra {u.TOOLS} {OLD}"):
+            run.return_value = CompletedProcess([], 0, row)
+            with self.assertRaises(u.UpdateError):
+                u.candidate("/tmp/fixture", OLD, {})
+
+    @patch.object(u.subprocess, "run")
+    def test_older_mirror(self, run):
+        run.side_effect = [CompletedProcess([], 0, f"visor {u.TOOLS} {OLD}"), CompletedProcess([], 0, "-1")]
+        with self.assertRaises(u.UpdateError):
+            u.candidate("/tmp/fixture", NEW, {})
+
+    @patch.object(u, "candidate", return_value=NEW)
+    @patch.object(u.subprocess, "run")
+    def test_suppressed_release(self, run, candidate):
+        run.return_value = CompletedProcess([], 2, "")
+        with self.assertRaises(u.UpdateError):
+            u.preview([], False, True, OLD)
+
+    def test_reviewed_inventory(self):
+        self.assertEqual(len(audit.FILES), 14)
+        for name, (mode, digest) in audit.FILES.items():
+            self.assertNotIn("..", Path(name).parts)
+            self.assertFalse(Path(name).is_absolute())
+            self.assertIn(mode, (0o644, 0o755))
+            self.assertRegex(digest, "^[0-9a-f]{64}$")
+
+
+class TestBackup(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.path = self.root / "tool"
+        self.path.write_bytes(b"known")
+        self.path.chmod(0o755)
+        files = patch.object(audit, "FILES", {"tool": (0o755, hashlib.sha256(b"known").hexdigest())})
+        files.start()
+        self.addCleanup(files.stop)
+
+    def test_backup_preserves_original(self):
+        data = audit.collect(self.root, set(), os.geteuid())
+        dest = audit.backup(data, self.root)
+        self.assertEqual((dest / "tool").read_bytes(), self.path.read_bytes())
+        self.assertEqual((dest / "source-commit").read_text().strip(), audit.BASE)
+        self.assertEqual(dest.stat().st_mode & 0o777, 0o700)
+
+    def test_owned_modified_and_links(self):
+        with self.assertRaises(ValueError):
+            audit.collect(self.root, {"/tool"}, os.geteuid())
+        self.path.write_bytes(b"changed")
+        with self.assertRaises(ValueError):
+            audit.collect(self.root, set(), os.geteuid())
+        self.path.unlink()
+        self.path.symlink_to("absent")
+        with self.assertRaises(ValueError):
+            audit.collect(self.root, set(), os.geteuid())

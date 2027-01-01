@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import stat
 import struct
@@ -145,10 +146,13 @@ def matching_record(secure,target,identity,certificate):
             return record
     raise ValueError("Existing signed image does not match the recorded EFI partition and certificate.")
 
-def package_policy():
-    policy=command("/usr/bin/pacman-conf",capture=True).decode()
-    require({line.split()[-1] for line in policy.splitlines() if line.startswith("SigLevel = Package")}
-            =={"PackageRequired","PackageTrustedOnly"},"Trusted package signatures required.")
+def package_policy(packages=()):
+    # Recovery via --resume bypasses desktop preview. Enforce the same policy here.
+    updater = runpy.run_path("/usr/local/bin/visor-update")
+    installed = updater["installed_release"]()
+    updater["require_signed_packages"](installed)
+    require(installed or updater["TOOLS"] not in packages,
+            "Preview migration requires a reviewed inventory and backup.")
 
 def verify_package_state():
     require(not PACMAN_LOCK.exists(),"Wait for the package transaction to finish.")
@@ -230,7 +234,7 @@ def inside(packages, check_only=False, repair=False):
                 if operation_stage=="packages-complete" or (STATE/"pending.json").exists():
                     print("An earlier update needs signing review before restarting.")
                 return
-            package_policy()
+            package_policy(packages)
             if repair:
                 refresh_signed(esp,key,cert)
                 return
