@@ -148,11 +148,24 @@ def matching_record(secure,target,identity,certificate):
 
 def package_policy(packages=()):
     # Recovery via --resume bypasses desktop preview. Enforce the same policy here.
-    updater = runpy.run_path("/usr/local/bin/visor-update")
+    path = Path("/usr/local/bin/visor-update")
+    get_signer().trusted(path)
+    updater = runpy.run_path(str(path))
     installed = updater["installed_release"]()
     updater["require_signed_packages"](installed)
     require(installed or updater["TOOLS"] not in packages,
             "Preview migration requires a reviewed inventory and backup.")
+
+def prepare_transaction(packages, repair, esp, key, cert):
+    if repair:
+        # Recheck after preflight. No sync or package changes in this branch.
+        require(not packages and journal_stage() == "packages-complete",
+                "Repair requires a completed package transaction.")
+        refresh_signed(esp, key, cert)
+        return False
+    package_policy(packages)
+    return True
+
 
 def verify_package_state():
     require(not PACMAN_LOCK.exists(),"Wait for the package transaction to finish.")
@@ -234,9 +247,7 @@ def inside(packages, check_only=False, repair=False):
                 if operation_stage=="packages-complete" or (STATE/"pending.json").exists():
                     print("An earlier update needs signing review before restarting.")
                 return
-            package_policy(packages)
-            if repair:
-                refresh_signed(esp,key,cert)
+            if not prepare_transaction(packages, repair, esp, key, cert):
                 return
             # Keep a verified copy outside the ESP; never overwrite another OS boot loader.
             backup=STATE/"previous.efi"; staged=STATE/".previous.efi.tmp"

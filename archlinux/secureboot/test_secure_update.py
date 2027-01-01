@@ -89,6 +89,31 @@ class SecureUpdateTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"No completed package transaction"):m.inside([],repair=True)
                 part.assert_not_called()
 
+    def test_untrusted_updater_never_executed(self):
+        with patch.object(m, "get_signer") as signer, patch.object(m.runpy, "run_path") as run:
+            signer.return_value.trusted.side_effect = ValueError("unsafe parent")
+            with self.assertRaises(ValueError):
+                m.package_policy()
+            signer.return_value.trusted.assert_called_once_with(pathlib.Path("/usr/local/bin/visor-update"))
+            run.assert_not_called()
+
+    def test_offline_repair_skips_repo_policy_only_after_completion(self):
+        with patch.object(m, "package_policy", side_effect=ValueError("bad repo")) as policy, \
+             patch.object(m, "refresh_signed") as sign, patch.object(m, "journal_stage") as state:
+            for state.return_value in (None, "verified", "packages-running"):
+                with self.assertRaises(ValueError):
+                    m.prepare_transaction([], True, "esp", "key", "cert")
+            state.return_value = "packages-complete"
+            with self.assertRaises(ValueError):
+                m.prepare_transaction(["linux"], True, "esp", "key", "cert")
+            sign.assert_not_called()
+            self.assertFalse(m.prepare_transaction([], True, "esp", "key", "cert"))
+            sign.assert_called_once_with("esp", "key", "cert")
+            policy.assert_not_called()
+            with self.assertRaisesRegex(ValueError, "bad repo"):
+                m.prepare_transaction([], False, "esp", "key", "cert")
+            policy.assert_called_once_with([])
+
     def test_check_pacman_integrity_before_re_sign(self):
         with tempfile.TemporaryDirectory() as d,patch.object(m,"PACMAN_LOCK",pathlib.Path(d)/"db.lck"),patch.object(m,"command") as command,patch.object(m,"journal") as journal:
             m.refresh_signed("/efi","key","cert")

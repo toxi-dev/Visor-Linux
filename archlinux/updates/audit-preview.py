@@ -2,6 +2,7 @@
 """Release engineering only. Inventory an exact legacy install, never replace it."""
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import stat
@@ -43,16 +44,39 @@ FILES = {
 }
 
 
-def collect(root, owned, owner=0):
+# Reconstruct this baseline from history, never by trusting the inspected disk.
+# ee6a1ed with cd329c3 Guard 0.3.17 and the Btrfs rescue mount correction
+# in visor-secure-update, followed by exactly two final LF bytes.
+EARLY = "ee6a1ed-guard0317-rescue"
+ADDITIONS = {"usr/local/bin/visor-readiness", "usr/share/applications/visor-readiness.desktop"}
+MARKER = "usr/share/visor/system-tools-version"
+EARLY_FILES = {name: entry for name, entry in FILES.items() if name not in ADDITIONS}
+EARLY_FILES.update({
+    "usr/local/bin/visor-update": (0o755,
+        "bf35a6c44ad5dd70cef12cafaeb77b9c6f5badd912d6f4ce3f5fc580de280d9a"),
+    "usr/local/bin/visor-secure-update": (0o755,
+        "a51f79b8cb0026e4af742de54f838d89d2ae21747de009df25841f5d2a8d8d2f"),
+})
+
+
+def collect(root, owned, owner=0, baseline=BASE):
     payload = {}
-    for name, (mode, digest) in FILES.items():
+    if baseline not in (BASE, EARLY):
+        raise ValueError("Unknown preview")
+    expected = FILES if baseline == BASE else EARLY_FILES
+    for name in FILES:
+        mode, digest = expected.get(name, (None, None))
         path = root / name
-        for folder in path.parents:
+        for folder in reversed(path.parents):
+            if not folder.is_relative_to(root):
+                continue
             info = folder.lstat()
             if not stat.S_ISDIR(info.st_mode) or info.st_uid != owner or info.st_mode & 0o022:
                 raise ValueError(f"Unsafe folder for {name}")
-            if folder == root:
-                break
+        if name not in expected:
+            if os.path.lexists(path) or "/" + name in owned:
+                raise ValueError(f"New path already exists or is owned: {name}")
+            continue
         info = path.lstat()
         if ("/" + name in owned or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
                 or info.st_uid != owner or info.st_gid != os.getegid()
@@ -65,7 +89,17 @@ def collect(root, owned, owner=0):
     return payload
 
 
-def backup(payload, directory):
+def plan(payload, baseline):
+    return {"schema": 1, "dry_run": True, "baseline": baseline,
+            "target": "visor/visor-system-tools", "transaction": "full-upgrade",
+            "existing_conflicts": sorted(payload),
+            "new_paths": sorted((set(FILES) - set(payload)) | {MARKER}),
+            "execution_enabled": False,
+            "requires": ["verified-backup", "trusted-package-and-database",
+                         "secure-update-lock-and-journal-continuity"]}
+
+
+def backup(payload, directory, baseline=BASE):
     folder = Path(tempfile.mkdtemp(prefix="visor-preview-", dir=directory))
     for name, data in payload.items():
         copy = folder / name
@@ -75,15 +109,18 @@ def backup(payload, directory):
             stream.flush()
             os.fchmod(stream.fileno(), FILES[name][0])
             os.fsync(stream.fileno())
-        if hashlib.sha256(copy.read_bytes()).hexdigest() != FILES[name][1]:
+        if hashlib.sha256(copy.read_bytes()).hexdigest() != (EARLY_FILES if baseline == EARLY else FILES)[name][1]:
             raise ValueError("Backup verification failed.")
-    (folder / "source-commit").write_text(BASE + "\n")
+    (folder / "source-commit" if baseline == BASE else folder / "baseline").write_text(baseline + "\n")
     return folder
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--backup", action="store_true", help="save verified copies under /var/lib")
+    parser.add_argument("--baseline", choices=[BASE, EARLY], default=BASE)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--plan", action="store_true", help="print a JSON dry run without changing files")
+    mode.add_argument("--backup", action="store_true", help="save verified copies under /var/lib")
     args = parser.parse_args()
     if os.geteuid() or os.getegid() or Path("/run/archiso/airootfs").exists():
         raise ValueError("Use only as root on an installed Visor preview.")
@@ -96,10 +133,16 @@ def main():
                                     env={"PATH": "/usr/bin", "LC_ALL": "C"})
     if not files.strip():
         raise ValueError("Empty package inventory.")
-    payload = collect(Path("/"), set(files.splitlines()))
-    print(f"Matched {len(payload)} unowned preview files from {BASE}.")
+    owned = set(files.splitlines())
+    if "/" + MARKER in owned:
+        raise ValueError("Release marker already owned.")
+    payload = collect(Path("/"), owned, baseline=args.baseline)
+    if args.plan:
+        print(json.dumps(plan(payload, args.baseline), indent=2))
+        return
+    print(f"Matched {len(payload)} unowned preview files from {args.baseline}.")
     if args.backup:
-        print("Verified file backup:", backup(payload, "/var/lib"))
+        print("Verified file backup:", backup(payload, "/var/lib", args.baseline))
     print("No package changes. Migration still requires a reviewed signed full upgrade.")
 
 

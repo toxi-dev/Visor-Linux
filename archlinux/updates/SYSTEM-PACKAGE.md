@@ -73,8 +73,27 @@ Pacman refreshes again at installation, so inspect its final plan.
 
 ## Legacy preview inventory
 
-The release-engineering script `audit-preview.py` covers only the 14
-unowned files from the frozen 8c80527 source manifest. It checks package
+The release-engineering script `audit-preview.py` defaults to the 14
+unowned files from the frozen 8c80527 source manifest. Use
+`audit-preview.py --baseline ee6a1ed-guard0317-rescue --plan` for the
+older 12-file layout. Its exact baseline is ee6a1ed with the cd329c3
+Guard 0.3.17 launcher and one secure updater edit from `ro,nologreplay,`
+to `ro,rescue=nologreplay,` plus one extra final newline. Both Readiness
+paths must be absent and unowned on that layout. No mixed revisions
+are accepted. The JSON plan lists every conflicting path and new file,
+including the release marker. It never installs anything. Replace
+`--plan` with `--backup` only when a separate backup is wanted.
+Reproduce the older inventory in a disposable container with
+`test-preview-plan.sh` from a checkout containing those commits.
+
+Before enrollment the release process must independently verify the
+signed target manifest and recheck ownership and hashes under a lock.
+The legacy updater predates the durable journal. A privileged migration
+must preserve the managed gate across replacement of the running updater,
+record package completion and verify the re-signed boot image. Until
+that transition is qualified, the plan deliberately has no execute mode.
+
+The audit checks package
 ownership, directory safety, file type, links, modes and SHA-256 before
 making any copy. On that exact installed preview an administrator can run
 the reviewed script without arguments to audit, or use `--backup` to create

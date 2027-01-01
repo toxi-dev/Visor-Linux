@@ -132,3 +132,40 @@ class TestBackup(unittest.TestCase):
         self.path.symlink_to("absent")
         with self.assertRaises(ValueError):
             audit.collect(self.root, set(), os.geteuid())
+
+
+class TestEarlyPreview(unittest.TestCase):
+    def test_plan_enumerates_only_exact_conflicts(self):
+        plan = audit.plan(audit.EARLY_FILES, audit.EARLY)
+        self.assertEqual(len(plan["existing_conflicts"]), 12)
+        self.assertEqual(set(plan["new_paths"]), audit.ADDITIONS | {audit.MARKER})
+        self.assertFalse(plan["execution_enabled"])
+        self.assertTrue(plan["dry_run"])
+        self.assertEqual(set(audit.FILES) - set(audit.EARLY_FILES), audit.ADDITIONS)
+        self.assertEqual({path for path in audit.EARLY_FILES if audit.FILES[path] != audit.EARLY_FILES[path]},
+                         {"usr/local/bin/visor-update", "usr/local/bin/visor-secure-update"})
+
+    def test_known_absences_only(self):
+        item = (0o644, hashlib.sha256(b"content").hexdigest())
+        with tempfile.TemporaryDirectory() as d, patch.object(audit, "FILES", {"old": item, "new": item}), \
+                patch.object(audit, "EARLY_FILES", {"old": item}):
+            root = Path(d)
+            path = root / "old"
+            path.write_bytes(b"content")
+            path.chmod(0o644)
+            def collect(owned=()):
+                return audit.collect(root, owned, os.geteuid(), audit.EARLY)
+            self.assertEqual(collect(), {"old": b"content"})
+            with self.assertRaises(ValueError):
+                collect({"/new"})
+            (root / "new").symlink_to("absent")
+            with self.assertRaises(ValueError):
+                collect()
+            (root / "new").unlink()
+            path.unlink()
+            with self.assertRaises(FileNotFoundError):
+                collect()
+
+    def test_wrong_baseline_cannot_back_up(self):
+        with tempfile.TemporaryDirectory() as d, self.assertRaises(ValueError):
+            audit.backup({"usr/local/bin/visor-update": b"unknown"}, d, audit.EARLY)
