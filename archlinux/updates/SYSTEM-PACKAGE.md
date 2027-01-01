@@ -115,3 +115,34 @@ both paths, then drives the installed desktop updater through a pseudo-TTY.
 The second signed repository holds an independent fixture package.
 Both revisions can use identical code to exercise release metadata and
 delivery. This test does not exercise firmware, real signing keys or booting.
+
+## Installed desktop packages
+
+The same builder takes an optional third argument for the installed
+edition. For example, these build two separate unsigned packages.
+
+```sh
+archlinux/updates/build-system-package.sh 2027.01.01.3 /absolute/output
+archlinux/updates/build-system-package.sh 2027.01.01.3 /absolute/output home
+```
+
+Select exactly one desktop package for the installed variant. The accepted
+values are home, cybersecurity and cybersecurity-lab. The matching
+visor-desktop-EDITION package depends on visor-system-tools. Its 19 files
+come from the ISO desktop renderer and the explicit desktop manifest,
+with a separate desktop-version file. They cover Settings, Inspect,
+Guide, launchers, icons, artwork, the color scheme and the fastfetch logo.
+The Lab edition keeps its Lab menu action. The Lab tool itself is separate.
+USB editions, installer, display manager configuration, panel defaults,
+home directories, browser payloads and user preferences are excluded.
+
+This is a build and upgrade path for package-owned installations. Existing
+unowned desktop files need their own audited migration. The tools-only
+preview audit does not authorize replacement of any desktop files.
+Do not install a different edition over the current desktop.
+
+For the offline qualification above, put both test versions of the chosen
+desktop package alongside the tools builds. Pass the edition as the first
+argument to test-release-upgrade.sh. Use a fresh container per edition
+with qt6-declarative, konsole and kdialog installed. The test checks the
+installed Guide edition and desktop version and runs pacman -Qkk.

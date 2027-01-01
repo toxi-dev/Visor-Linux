@@ -169,3 +169,45 @@ class TestEarlyPreview(unittest.TestCase):
     def test_wrong_baseline_cannot_back_up(self):
         with tempfile.TemporaryDirectory() as d, self.assertRaises(ValueError):
             audit.backup({"usr/local/bin/visor-update": b"unknown"}, d, audit.EARLY)
+
+
+class DesktopPayload(unittest.TestCase):
+    def setUp(self):
+        self.src = Path(__file__).resolve().parents[1]
+        self.entries = [line.split() for line in
+                        (self.src / "updates/desktop-package-files.txt").read_text().splitlines()]
+
+    def test_only_immutable_desktop_files(self):
+        tools = {line.split()[1] for line in
+                 (self.src / "updates/system-package-files.txt").read_text().splitlines()}
+        self.assertEqual(len(self.entries), 19)
+        self.assertEqual(len({name for name, mode in self.entries}), 19)
+        for name, mode in self.entries:
+            self.assertNotIn(name, tools)
+            self.assertNotIn("..", Path(name).parts)
+            self.assertNotRegex(name, r"live|installer|plasmalogin|skel|look-and-feel")
+            if name.startswith("usr/local/bin/"):
+                self.assertIn(name, {"usr/local/bin/visor-settings", "usr/local/bin/visor-inspect"})
+                self.assertEqual(mode, "0755")
+            else:
+                self.assertTrue(name.startswith("usr/share/"))
+                self.assertEqual(mode, "0644")
+
+    def test_rendered_editions(self):
+        import subprocess
+        for edition in ("home", "cybersecurity", "cybersecurity-lab"):
+            with self.subTest(edition=edition), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "etc").mkdir()
+                (root / "etc/os-release").write_text(f"VARIANT_ID={edition}\n")
+                subprocess.run([self.src / "desktop/stage.sh", root], check=True, umask=0o022)
+                for name, mode in self.entries:
+                    item = root / name
+                    self.assertTrue(item.is_file() and not item.is_symlink())
+                    self.assertEqual(item.stat().st_mode & 0o777, int(mode, 8))
+                    self.assertNotIn(b"%ACCENT%", item.read_bytes())
+                guide = (root / "usr/share/visor/guide/Guide.qml").read_text()
+                self.assertIn(f'property string edition: "{edition}"', guide)
+                menu = (root / "usr/share/applications/visor-guide.desktop").read_text()
+                self.assertEqual("Desktop Action Lab" in menu, edition.endswith("-lab"))
+                self.assertNotIn("Desktop Action Live", menu)

@@ -14,6 +14,13 @@ repo=/opt/visor-fixture-repo
 install -dm755 "$repo/visor" "$repo/arch"
 cp /packages/visor-system-tools-2027.01.01.2-1-any.pkg.tar.zst "$w/"
 cp /packages/visor-system-tools-2027.01.01.3-1-any.pkg.tar.zst "$repo/visor/"
+case "${1:-}" in
+    "") ;;
+    home|cybersecurity|cybersecurity-lab)
+        cp "/packages/visor-desktop-$1-2027.01.01.2-1-any.pkg.tar.zst" "$w/"
+        cp "/packages/visor-desktop-$1-2027.01.01.3-1-any.pkg.tar.zst" "$repo/visor/" ;;
+    *) exit 2 ;;
+esac
 for ver in 1 2; do
  d="/tmp/arch-fixture-$ver"
  install -dm755 -o builder -g builder "$d"
@@ -129,4 +136,12 @@ test -x /usr/local/bin/visor-readiness
 echo 'PASS actual interactive visor-update performed one signed full transaction across both repositories, all files intact'
 runuser -u builder -- /usr/local/bin/visor-update --release | grep -F 'release 2027.01.01.3'
 runuser -u builder -- /usr/local/bin/visor-update --check | grep -F 'No package updates found.'
+if [[ -n ${1:-} ]]; then
+    grep -F "visor-desktop-$1 2027.01.01.2-1 -> 2027.01.01.3-1" "$w/check.log"
+    test "$(cat /usr/share/visor/desktop-version)" = 2027.01.01.3-1
+    pacman -Qkk "visor-desktop-$1"
+    grep -F "property string edition: \"$1\"" /usr/share/visor/guide/Guide.qml
+    test ! -e /usr/local/bin/visor-live
+    echo "PASS signed desktop upgrade for $1"
+fi
 echo DUAL_REPOSITORY_UPDATE_QUALIFIED
